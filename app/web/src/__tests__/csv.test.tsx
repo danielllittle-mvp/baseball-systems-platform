@@ -165,13 +165,17 @@ test('the comparison exports one row per player with ids, context and the statis
   expect(t.headers.some((h) => /scout|fv/i.test(h))).toBe(false);
 });
 
-test('the watchlist exports ids in list order, the latest line, and players no longer published', () => {
-  const p: WatchlistPlayer = { id: 'aa01', name: 'Al Able', primaryPosition: 'SS', lastTeamId: 'BAL', lastSeason: 2025,
-    battingSeasons: [{ season: 2025, plateAppearances: 651, ops: 0.787 }], pitchingSeasons: [] } as WatchlistPlayer;
-  expect(watchlistCsv(['aa01', 'gone01'], [p, null])).toEqual({
-    headers: ['Player ID', 'Player', 'Team', 'Position', 'Latest season', 'Latest statistic', 'Latest value', 'Note'],
-    rows: [['aa01', 'Al Able', 'BAL', 'SS', 2025, 'OPS', 0.787, null],
-      ['gone01', null, null, null, null, null, null, 'No longer in the published data']],
+test('the watchlist exports the season shown, in list order, and says who did not play or is missing', () => {
+  const p = { id: 'aa01', name: 'Al Able', primaryPosition: 'SS', lastTeamId: 'BAL', lastSeason: 2025,
+    battingSeasons: [{ season: 2025, teams: 'BAL', plateAppearances: 651, homeRuns: 17, battingAvg: 0.274, onBasePct: 0.349,
+      sluggingPct: 0.438, ops: 0.787 }], pitchingSeasons: [] } as WatchlistPlayer;
+  const q = { ...p, id: 'bb01', name: 'Bo Bench', battingSeasons: [] } as WatchlistPlayer;
+  expect(watchlistCsv(['aa01', 'bb01', 'gone01', 'down01'], [p, q, null, null], [false, false, false, true], 2025, 'batting')).toEqual({
+    headers: ['Player ID', 'Player', 'Season', 'Team', 'Position', 'PA', 'AVG', 'OBP', 'SLG', 'OPS', 'HR', 'Note'],
+    rows: [['aa01', 'Al Able', 2025, 'BAL', 'SS', 651, 0.274, 0.349, 0.438, 0.787, 17, null],
+      ['bb01', 'Bo Bench', 2025, null, 'SS', null, null, null, null, null, null, 'Did not bat in 2025'],
+      ['gone01', null, 2025, null, null, null, null, null, null, null, null, 'No longer in the published data'],
+      ['down01', null, 2025, null, null, null, null, null, null, null, null, 'Could not be loaded']],
   });
   expect(fixed(2.21)).toBe('2.21'); // ERA values export as displayed
 });

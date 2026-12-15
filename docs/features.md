@@ -73,3 +73,15 @@ Analysts can take the statistics they are reviewing into Excel or another analyt
 * **No scouting information.**  Restricted scouting data is not exported.  The roster's FV column, shown to users with the scouting role, is left out of the file, and the export refuses any column whose heading names scouting or future value.
 
 Frontend only: files are built in the browser from data already on the page.  Code: `app/web/src/lib/csv.ts`, `app/web/src/components/ExportCsvButton.tsx`, the `exportCsv` option of `DataTable`, `comparisonCsv` in `app/web/src/lib/compare.ts` and `watchlistCsv` in `app/web/src/pages/WatchlistPage.tsx`.  Tests: `app/web/src/__tests__/csv.test.tsx`.
+
+## Season-aware watchlist
+
+The watchlist shows every listed player for the same season, with the same comparable metrics, so a shortlist compares like with like.  It previously showed each player's latest season, so two players could be represented by different years.
+
+* **Season and view.**  A season selector offers the seasons in which at least one listed player batted (or pitched), newest first, and opens on the newest.  A Batting/Pitching choice switches the metrics; the list opens on pitching when most listed players are pitchers.  Both live in the address (`/watchlist?season=2024&view=batting`), so a view can be shared or bookmarked.
+* **Metrics.**  Batting: PA, AVG, OBP, SLG, OPS and HR.  Pitching: IP, ERA, WHIP, SO and K/9.  Each heading carries its definition as a tooltip, and values follow the application's rounding.
+* **Players who did not play.**  A player with no plate appearance (or no out recorded) in the chosen season keeps his row, with dashes and a note such as "did not bat in 2024"; no statistic is shown as zero.
+* **Comparison.**  Compare selected, and each row's Compare link, open the comparison on the season and view shown.
+* **Export.**  The CSV file holds the season and view shown (`player_watchlist_2024_batting.csv`), one row per listed player, with a note for a player who did not play, is no longer published, or could not be loaded.
+
+No new query: the watchlist's single GraphQL request asks for the additional season fields.  Code: `app/web/src/lib/watchlistSeasons.ts` and `app/web/src/pages/WatchlistPage.tsx`.  Tests: `app/web/src/__tests__/watchlist.test.tsx` and `csv.test.tsx`.

@@ -1,45 +1,60 @@
-.PHONY: setup data legacy snowflake-account snowflake-migrate pipeline vendor-feed rosters publish-rosters rollback-gold test test-snowflake lint app-up platform-up
+.PHONY: venv setup data check-data smoke legacy snowflake-account snowflake-migrate pipeline vendor-feed rosters publish-rosters rollback-gold test test-snowflake lint app-up platform-up
 
-setup:            ## Python and Node dependencies
-	python -m pip install -r requirements-dev.txt
+# Run the Python targets inside the virtual environment (source .venv/bin/activate),
+# or override: make setup PYTHON=/path/to/python
+PYTHON ?= python
+
+venv:             ## Create .venv with a supported Python (3.11 to 3.13; 3.12 recommended)
+	python3.12 -m venv .venv || python3 -m venv .venv
+	.venv/bin/python -m pip install --upgrade pip
+
+setup:            ## Python dependencies at tested versions, and Node dependencies from the lock files
+	$(PYTHON) -m pip install -r requirements-dev.txt -c constraints.txt
 	cd app/api && npm ci
 	cd app/web && npm ci
 
 data:             ## Download public data (Lahman, Chadwick register) and generate synthetic scouting reports
-	python scripts/fetch_public_data.py
+	$(PYTHON) scripts/fetch_public_data.py
+	$(PYTHON) -m bbdp.legacy check
+
+check-data:       ## Validate the seed files without a database
+	$(PYTHON) -m bbdp.legacy check
+
+smoke:            ## Check every configured layer: seed files, SQL Server, Snowflake, API, web
+	$(PYTHON) scripts/smoke_test.py
 
 legacy:           ## Create and load the legacy SQL Server database
-	python -m bbdp.legacy setup
-	python -m bbdp.legacy load
+	$(PYTHON) -m bbdp.legacy setup
+	$(PYTHON) -m bbdp.legacy load
 
 snowflake-account: ## Roles, warehouses, resource monitor, database (ACCOUNTADMIN)
-	python -m bbdp.migrate account
+	$(PYTHON) -m bbdp.migrate account
 
 snowflake-migrate: ## Versioned schema migrations
-	python -m bbdp.migrate up
+	$(PYTHON) -m bbdp.migrate up
 
 vendor-feed:      ## Load today's vendor id feed
-	python -m bbdp.pipelines vendor-register
+	$(PYTHON) -m bbdp.pipelines vendor-register
 
-pipeline:         ## SQL Server -> BRONZE -> reconcile -> SILVER -> GOLD -> parity
-	python -m bbdp.pipelines legacy-migration
+pipeline:         ## SQL Server -> BRONZE -> reconcile -> SILVER -> GOLD candidate -> DQ and parity gates -> release
+	$(PYTHON) -m bbdp.pipelines legacy-migration
 
 rosters:          ## MLB Stats API 40-man rosters for all clubs
-	python -m bbdp.pipelines mlb-rosters
+	$(PYTHON) -m bbdp.pipelines mlb-rosters
 
 publish-rosters:  ## New GOLD release with today's CURRENT_ROSTERS (after make rosters)
-	python -m bbdp.pipelines publish-rosters
+	$(PYTHON) -m bbdp.pipelines publish-rosters
 
 rollback-gold:    ## Swap the previous GOLD release back in (until the next build starts)
-	python -m bbdp.pipelines rollback-gold
+	$(PYTHON) -m bbdp.pipelines rollback-gold
 
 test:             ## Suites that need no credentials: Python units, API (recorded results), web
-	python -m pytest -q
+	$(PYTHON) -m pytest -q
 	cd app/api && npm test
 	cd app/web && npm test
 
 test-snowflake:   ## SQL end to end on Snowflake in a transient test database, then the API against published GOLD
-	BBDP_SNOWFLAKE_TESTS=1 python -m pytest -q tests/test_transforms_snowflake.py
+	BBDP_SNOWFLAKE_TESTS=1 $(PYTHON) -m pytest -q tests/test_transforms_snowflake.py
 	cd app/api && npm run test:snowflake
 
 lint:

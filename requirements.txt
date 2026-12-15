@@ -3,5 +3,5 @@ snowflake-connector-python>=3.12
 pymssql>=2.3
 cryptography>=42
 PyYAML>=6.0
-pandas>=2.2
+pandas>=2.1      # 2.1 is the version Airflow 2.10.5 pins (docker/airflow); tested with 2.1.4 and 3.1
 pyreadr>=0.5      # converts the Lahman R data files during scripts/fetch_public_data.py

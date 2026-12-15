@@ -1,0 +1,25 @@
+# Tested versions for local development and CI (Python 3.11 to 3.13).
+#   pip install -r requirements-dev.txt -c constraints.txt
+# The Airflow image uses Airflow's own constraints instead (see docker/airflow/Dockerfile).
+# Regenerate after a deliberate upgrade: pip freeze --exclude-editable > constraints.txt, then re-add this header.
+cffi==2.1.1
+cryptography==51.0.1
+iniconfig==2.3.1
+narwhals==2.31.0
+numpy==2.4.6
+packaging==26.4
+pandas==3.1.2
+pluggy==1.7.0
+protobuf==6.33.6
+pycparser==3.12
+Pygments==2.21.0
+pymssql==2.4.8
+pyreadr==0.5.9
+pytest==9.2.0
+python-dateutil==4.0.0
+pytz==2026.6
+PyYAML==6.0.5
+ruff==0.17.7
+snowflake-connector-python==5.4.0
+tomlkit==0.15.3
+tzdata==2026.6

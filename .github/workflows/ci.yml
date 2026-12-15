@@ -15,13 +15,16 @@ concurrency:
 
 jobs:
   pipelines:
-    name: Pipelines (Python units)
+    name: Pipelines (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13"]   # the supported versions stated in the README
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.11", cache: pip }
-      - run: pip install -r requirements-dev.txt
+        with: { python-version: "${{ matrix.python }}", cache: pip }
+      - run: pip install -r requirements-dev.txt -c constraints.txt
       - run: ruff check .
       - run: ruff format --check bbdp scripts tests dags
       # Migration, reconciliation, vendor feed, parity, and data quality unit tests.
@@ -44,7 +47,7 @@ jobs:
         if: env.SNOWFLAKE_ACCOUNT != ''
         with: { python-version: "3.11", cache: pip }
       - if: env.SNOWFLAKE_ACCOUNT != ''
-        run: pip install -r requirements-dev.txt
+        run: pip install -r requirements-dev.txt -c constraints.txt
       - if: env.SNOWFLAKE_ACCOUNT != ''
         run: |
           umask 077
@@ -77,6 +80,7 @@ jobs:
       - run: |
           pip install "apache-airflow==2.10.5" \
             --constraint https://raw.githubusercontent.com/apache/airflow/constraints-2.10.5/constraints-3.11.txt
+          # Airflow's constraints govern this environment (as in docker/airflow), not constraints.txt.
           pip install -r requirements-dev.txt
       - run: PYTHONPATH=.:dags pytest -q tests/test_dags.py
         env: { AIRFLOW_HOME: /tmp/airflow }

@@ -57,8 +57,10 @@ services:
     depends_on:
       sqlserver: { condition: service_healthy }
     env_file: .env
+    secrets: [snowflake_engineer_key]
     environment:
       MSSQL_HOST: sqlserver
+      SNOWFLAKE_PRIVATE_KEY_PATH: /run/secrets/snowflake_engineer_key   # the host path in .env does not exist in the container
       BBDP_DATA_DIR: /opt/airflow/project/data
       PYTHONPATH: /opt/airflow/project:/opt/airflow/project/dags
       AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/project/dags
@@ -74,3 +76,6 @@ secrets:
   # The API service user's private key (read-only BASEBALL_APP_READER role).  Mounted, never baked into the image.
   snowflake_app_key:
     file: ${SNOWFLAKE_APP_PRIVATE_KEY_PATH:-./.secrets/snowflake_app_key.p8}
+  # The pipelines' key (BASEBALL_ENGINEER user), for the Airflow container.
+  snowflake_engineer_key:
+    file: ${SNOWFLAKE_PRIVATE_KEY_PATH:-./.secrets/snowflake_engineer_key.p8}

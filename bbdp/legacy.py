@@ -1,6 +1,7 @@
 """Stand up the legacy SQL Server database (BaseballOps) and seed it.
 
 python -m bbdp.legacy setup     # database, schemas, tables, reporting views
+python -m bbdp.legacy check     # validate the seed CSVs in data/lahman (no database needed)
 python -m bbdp.legacy load      # load seed CSVs from data/lahman (validated; all or nothing)
 """
 
@@ -167,6 +168,15 @@ def load_all(conn, seed_dir: Path, tables: list[LegacyTable] | None = None) -> d
     return expected
 
 
+def check() -> None:
+    """Validate every seed file without connecting to SQL Server."""
+    seed_dir = get_settings().data_dir / "lahman"
+    for table in TABLES:
+        rows = validate_file(table, seed_dir / table.csv_file)
+        print(f"  {table.csv_file:<24} {rows:>9,} rows  valid")
+    print(f"All {len(TABLES)} seed files are valid.")
+
+
 def load() -> None:
     s = get_settings()
     started = time.monotonic()
@@ -179,9 +189,9 @@ def load() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["setup", "load"])
+    parser.add_argument("command", choices=["setup", "check", "load"])
     args = parser.parse_args(argv)
-    {"setup": setup, "load": load}[args.command]()
+    {"setup": setup, "check": check, "load": load}[args.command]()
     return 0
 
 

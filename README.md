@@ -49,7 +49,7 @@ flowchart LR
   MS -. parity gate .- GS
 ```
 
-Detail: [docs/architecture.md](docs/architecture.md).  Also: [migration playbook](docs/migration-playbook.md), [runbook](docs/runbook.md), [Snowflake operations](docs/snowflake-operations.md), [Azure deployment](docs/deploy-azure.md), [AI-assisted development](docs/ai-assisted-development.md), and [design decisions](docs/decisions).
+Detail: [docs/architecture.md](docs/architecture.md).  Also: [installation](docs/installation.md), [migration playbook](docs/migration-playbook.md), [runbook](docs/runbook.md), [Snowflake operations](docs/snowflake-operations.md), [Azure deployment](docs/deploy-azure.md), [AI-assisted development](docs/ai-assisted-development.md), and [design decisions](docs/decisions).
 
 ## Repository layout
 
@@ -63,22 +63,31 @@ snowflake/transform/   SILVER and GOLD SQL, run in file order
 snowflake/ops/         Cost monitoring, query tuning, and access review queries
 app/api/               TypeScript API: REST, GraphQL, AI assistant
 app/web/               React + TypeScript + Tailwind + D3 front end
-scripts/               Public data download
+scripts/               Public data download and the installation smoke test
 tests/                 Pipeline tests; SQL end-to-end tests run on Snowflake
 docs/                  Architecture, runbook, Snowflake operations, deployment, decisions
 ```
 
-## Running the platform
+## Installation
 
-1. Copy `.env.example` to `.env` and fill in Snowflake and SQL Server settings.  Key-pair authentication is preferred.
-2. `make platform-up` starts SQL Server and Airflow (http://localhost:8081).
-3. `make legacy` creates the legacy database and its reporting views, then loads it all or nothing: every seed file is validated first, staged, and swapped in within one transaction.
-4. `make snowflake-account` (ACCOUNTADMIN) creates roles, warehouses, the resource monitor, and the database.
-5. `make snowflake-migrate` applies the versioned schema migrations.
-6. `make vendor-feed`, then `make pipeline`: load the identifier feed, then extract, load, reconcile, build a candidate, check data quality and legacy report parity, and publish it as a release.  `make rollback-gold` restores the previous release.
-7. `make app-up` starts the API (reading Snowflake gold with the read-only service user) and the web app at http://localhost:8080.  To run them outside containers: `cd app/api && npm run dev` and `cd app/web && npm run dev` (http://localhost:5173).
+Requirements: Python 3.11 to 3.13 (3.12 recommended), Node.js 20 or 22, Docker with Compose v2, make, and a Snowflake account (a trial is sufficient).  The full procedure, with prerequisites, Snowflake key-pair setup, expected output, and troubleshooting, is in [docs/installation.md](docs/installation.md).
 
-The Airflow DAGs run the same steps on a schedule.  Operating procedures: [docs/runbook.md](docs/runbook.md).
+```bash
+make venv && source .venv/bin/activate
+make setup             # Python packages at the tested versions in constraints.txt; npm ci for the API and web app
+make data              # public data (about 46 MB), then validation of every seed file
+make test              # no credentials needed
+
+cp .env.example .env   # then set MSSQL_SA_PASSWORD and the Snowflake settings (docs/installation.md, steps 6 and 7)
+make platform-up       # SQL Server and Airflow (http://localhost:8081)
+make legacy            # legacy database, reporting views, and an all-or-nothing seed load
+make snowflake-account snowflake-migrate
+make vendor-feed pipeline   # first gold release: build, data quality and parity gates, atomic publish
+make app-up            # API and web app at http://localhost:8080
+make smoke             # PASS, FAIL, or SKIP for each layer
+```
+
+The first five commands were verified from a clean clone on Python 3.11, 3.12, and 3.13 with Node.js 22, and CI runs the Python suite on all three versions.  The Airflow DAGs run the pipeline steps on a schedule; operating procedures are in [docs/runbook.md](docs/runbook.md).
 
 ## Configuration
 

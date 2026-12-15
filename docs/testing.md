@@ -27,6 +27,14 @@
 | Snowflake unavailable | 503 with a meaningful message and retry hint (REST); `SERVICE_UNAVAILABLE` (GraphQL); other errors stay masked | `app/api/test/unavailable.test.ts` |
 | New data published | Cached results refreshed; responses name their release; the web app reloads the page as a whole | `app/api/test/release-consistency.test.ts`, `app/api/test/release.test.ts`, `app/web/src/__tests__/release.test.ts` |
 
+## Feature tests
+
+| Feature | Expected behavior | Test |
+|---|---|---|
+| BSP-101: player comparison rules | Favorable values by direction; ties as displayed, missing values and playing time are never marked; only seasons both players played; age as of June 30 | `app/web/src/__tests__/compare.test.ts` |
+| BSP-101: player comparison page | Select, replace and swap players; fall back to a common season and say so; explain unknown players and players with nothing in common | `app/web/src/__tests__/ComparePage.test.tsx` |
+| BSP-101: scouting separation | Comparing players never reads a scouting report, so none is audited | `app/api/test/graphql.test.ts` (`the player comparison query returns profiles...`) |
+
 ## Regression tests for the design review findings
 
 | Finding | Expected behavior | Test |

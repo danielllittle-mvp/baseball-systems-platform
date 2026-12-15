@@ -18,7 +18,7 @@ It uses real public data: every MLB season from 1871 through 2025 (the Lahman Ba
 | Orchestration | Airflow DAGs with retries and backoff, idempotent re-runs and backfills by batch, a reschedule-mode sensor for late vendor files, quarantine of invalid files, and failure alerts |
 | Snowflake operations | Least-privilege role hierarchy, future grants, managed-access schemas, workload-sized warehouses with auto-suspend and timeouts (including a separate, short-timeout warehouse for application reads), a resource monitor, and query-tuning and cost queries |
 | Infrastructure as code | Account objects and versioned schema migrations applied by script, with checksums that refuse edits to applied migrations |
-| Application | Node.js/TypeScript API (REST and GraphQL with DataLoader batching) reading Snowflake gold with a read-only role and a response cache, React/TypeScript front end with Tailwind CSS and D3 visualizations |
+| Application | Node.js/TypeScript API (REST and GraphQL with DataLoader batching) reading Snowflake gold with a read-only role and a response cache, React/TypeScript front end with Tailwind CSS and D3 visualizations, including a side-by-side [player comparison](docs/screenshots/compare.png) for batting and pitching |
 | Access control | OpenID Connect sign-in verified by the API, four roles (viewer, scouting, ops, assistant) enforced on REST, GraphQL, and assistant tools, scouting separated in Snowflake by role, structured audit events, and localhost-only port bindings for local use |
 | AI feature | Claude tool use over the API's own validated, read-only queries; every lookup is shown with the answer |
 | Engineering practice | About 200 automated tests, CI for every layer, containers, and architecture decision records |

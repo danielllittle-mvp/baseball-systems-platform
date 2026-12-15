@@ -80,7 +80,7 @@ export function WatchlistPage() {
             The list holds up to {MAX_PLAYERS} players.
           </p>
         </Card>
-      ) : players.error ? <ErrorState error={players.error} /> : !players.data ? <Loading /> : (
+      ) : players.error ? <ErrorState error={players.error} onRetry={players.reload} /> : !players.data ? <Loading /> : (
         <Card title={`${list.ids.length} player${list.ids.length === 1 ? '' : 's'}`}
           actions={<ExportCsvButton filename="player_watchlist.csv"
             table={() => watchlistCsv(list.ids, players.data?.players ?? [], players.data?.unavailable)} />}>

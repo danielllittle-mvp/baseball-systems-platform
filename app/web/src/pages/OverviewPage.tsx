@@ -6,7 +6,7 @@ import { Card, ErrorState, Loading, Stat } from '../components/ui';
 import { api } from '../lib/api';
 import { useClub } from '../lib/club';
 import { int, rate, record, signed } from '../lib/format';
-import { useAsync } from '../lib/hooks';
+import { useAsync, type AsyncResult } from '../lib/hooks';
 
 export function OverviewPage() {
   const navigate = useNavigate();
@@ -20,7 +20,7 @@ export function OverviewPage() {
   const hrState = useAsync((signal) => (latest ? api.battingLeaders(latest, 'hr', 0, signal) : Promise.resolve(null)), [latest]);
   const franchiseState = useAsync((signal) => (home ? api.franchise(home, signal) : Promise.resolve(null)), [home]);
 
-  if (seasons.error) return <ErrorState error={seasons.error} />;
+  if (seasons.error) return <ErrorState error={seasons.error} onRetry={seasons.reload} />;
   if (!seasons.data) return <Loading />;
   if (latest === undefined) return <p className="text-sm text-slate-600">No published seasons yet.</p>;
   const standings = standingsState.data ?? null;
@@ -29,8 +29,8 @@ export function OverviewPage() {
   const team = home && standings ? standings.find((t) => t.franchiseId === home) : undefined;
   const champion = standings?.find((t) => t.wonWorldSeries);
   const best = standings ? [...standings].sort((a, b) => b.winPct - a.winPct)[0] : undefined;
-  const section = <T,>(state: { data: T | undefined; error: Error | undefined }, view: (data: T) => ReactNode) =>
-    state.error ? <ErrorState error={state.error} /> : state.data === undefined ? <Loading /> : view(state.data);
+  const section = <T,>(state: AsyncResult<T>, view: (data: T) => ReactNode) =>
+    state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : state.data === undefined ? <Loading /> : view(state.data);
 
   return (
     <div className="space-y-6">
@@ -42,7 +42,7 @@ export function OverviewPage() {
         </p>
       </div>
 
-      {standingsState.error ? <ErrorState error={standingsState.error} /> : !standings ? <Loading /> : team ? (
+      {standingsState.error ? <ErrorState error={standingsState.error} onRetry={standingsState.reload} /> : !standings ? <Loading /> : team ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
           <Stat label={team.teamName} value={record(team.wins, team.losses)} hint={`${rate(team.winPct)} win pct`} />
           <Stat label="Run differential" value={signed(team.runDifferential)} hint={`${team.runsScored} scored, ${team.runsAllowed} allowed`} />
@@ -86,7 +86,7 @@ export function OverviewPage() {
         </Card>
       </div>
 
-      {home && franchiseState.error && <ErrorState error={franchiseState.error} />}
+      {home && franchiseState.error && <ErrorState error={franchiseState.error} onRetry={franchiseState.reload} />}
       {franchise && (
         <Card title={`${franchise.summary.franchiseName}: winning percentage by season`}
           actions={<Link className="text-xs text-field underline" to={`/franchises/${franchise.summary.franchiseId}`}>Franchise history</Link>}>

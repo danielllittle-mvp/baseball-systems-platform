@@ -151,7 +151,7 @@ test('when the browser refuses storage the list still works for the visit and sa
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
   app('/stars');
   fireEvent.click(await screen.findByRole('button', { name: 'Add Al Alpha to watchlist' }));
-  expect(screen.getByRole('button', { name: 'Remove Al Alpha from watchlist' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Remove Al Alpha from watchlist' })).toBeInTheDocument();
   vi.restoreAllMocks();
 });
 

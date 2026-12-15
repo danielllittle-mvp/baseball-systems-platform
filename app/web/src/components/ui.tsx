@@ -29,10 +29,17 @@ export function Loading({ label = 'Loading' }: { label?: string }) {
   return <div className="animate-pulse py-8 text-center text-sm text-slate-500">{label}…</div>;
 }
 
-export function ErrorState({ error }: { error: Error }) {
+/** A load that failed: the reason, and, when the load can be repeated, a way to try again. */
+export function ErrorState({ error, onRetry }: { error: Error; onRetry?: () => void }) {
   return (
-    <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-      Could not load data: {error.message}
+    <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+      <span>Could not load data: {error.message}</span>
+      {onRetry && (
+        <button type="button" onClick={onRetry}
+          className="rounded border border-red-300 bg-white px-2 py-0.5 text-xs font-medium text-red-800 hover:bg-red-100">
+          Try again
+        </button>
+      )}
     </div>
   );
 }

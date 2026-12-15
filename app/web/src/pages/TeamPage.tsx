@@ -16,7 +16,7 @@ export function TeamPage() {
     [roster.data?.team.franchiseId],
   );
 
-  if (roster.error) return <ErrorState error={roster.error} />;
+  if (roster.error) return <ErrorState error={roster.error} onRetry={roster.reload} />;
   if (!roster.data) return <Loading />;
   const { team, players, hrLeaders } = roster.data;
   // Tables follow participation, not position (SR-001): a two-way player, or a position player

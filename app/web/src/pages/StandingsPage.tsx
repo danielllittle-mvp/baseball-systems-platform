@@ -20,7 +20,7 @@ export function StandingsPage() {
     [season],
   );
 
-  if (seasons.error) return <ErrorState error={seasons.error} />;
+  if (seasons.error) return <ErrorState error={seasons.error} onRetry={seasons.reload} />;
   if (!season || !seasons.data) return <Loading />;
 
   const groups = new Map<string, TeamSeason[]>();
@@ -36,7 +36,7 @@ export function StandingsPage() {
         <Select label="Season" value={season} onChange={(v) => setParams({ season: String(v) })}
           options={seasons.data.map((s) => ({ value: s, label: String(s) }))} />
       </div>
-      {standings.error && <ErrorState error={standings.error} />}
+      {standings.error && <ErrorState error={standings.error} onRetry={standings.reload} />}
       {standings.loading ? <Loading /> : (
         <>
           <Card title="Wins vs. run differential (dashed line: least-squares fit)">

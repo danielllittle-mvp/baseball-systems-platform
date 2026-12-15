@@ -20,7 +20,7 @@ export function PlayerPicker({ label, excludeId, onSelect, onCancel }:
           className="w-full min-w-0 rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-field focus:outline-none" />
         {onCancel && <button type="button" className="rounded border px-3 text-sm" onClick={onCancel}>Cancel</button>}
       </div>
-      {results.error && <ErrorState error={results.error} />}
+      {results.error && <ErrorState error={results.error} onRetry={results.reload} />}
       {q.length >= 2 && results.loading && <Loading label="Searching" />}
       {!results.loading && results.data && (
         results.data.rows.length === 0 ? <p className="text-sm text-slate-500">No players match “{q}”.</p> : (

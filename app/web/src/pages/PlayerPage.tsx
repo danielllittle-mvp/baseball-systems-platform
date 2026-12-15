@@ -7,7 +7,7 @@ import { PerformanceChanges } from '../components/PerformanceChanges';
 import { PlayerIds } from '../components/PlayerLinks';
 import { WatchStar } from '../components/WatchStar';
 import { Badge, Card, ErrorState, Loading, Stat } from '../components/ui';
-import { api, type BattingSeason, type PitchingSeason } from '../lib/api';
+import { ApiError, api, type BattingSeason, type PitchingSeason } from '../lib/api';
 import { date, fixed, height, innings, int, rate } from '../lib/format';
 import { csvFilename } from '../lib/csv';
 import { AGE_TITLE, ageLine, BATTING_DERIVED, PITCHING_DERIVED, seasonAge } from '../lib/derived';
@@ -35,7 +35,8 @@ export function PlayerPage() {
     [state.data],
   );
 
-  if (state.error) return <ErrorState error={state.error} />;
+  if (state.error instanceof ApiError && state.error.status === 404) return <PlayerNotFound playerId={playerId} />;
+  if (state.error) return <ErrorState error={state.error} onRetry={state.reload} />;
   if (!state.data) return <Loading />;
   const { profile: p, career, scouting } = state.data.detail;
   const { batting, pitching } = state.data.seasons;
@@ -184,6 +185,24 @@ export function PlayerPage() {
           </div>
         )}
       </Card>
+    </div>
+  );
+}
+
+/** An id that is not in the published data (an old link, or a mistyped address): offer a search. */
+function PlayerNotFound({ playerId }: { playerId: string }) {
+  const link = 'rounded border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:border-field hover:text-field';
+  return (
+    <div className="mx-auto max-w-xl space-y-4 py-10 text-center">
+      <h1 className="text-2xl font-semibold text-slate-900">Player not found</h1>
+      <p className="text-sm text-slate-600">
+        No player with the id <code className="rounded bg-slate-100 px-1">{playerId}</code> is in the published data.
+        The link may be out of date, or the id mistyped.
+      </p>
+      <div className="flex justify-center gap-3">
+        <Link to={`/players?q=${encodeURIComponent(playerId)}`} className={link}>Search players for &ldquo;{playerId}&rdquo;</Link>
+        <Link to="/" className={link}>Go to the overview</Link>
+      </div>
     </div>
   );
 }

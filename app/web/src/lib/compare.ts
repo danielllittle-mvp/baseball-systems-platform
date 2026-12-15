@@ -1,6 +1,7 @@
 // Rules for the side-by-side player comparison (BSP-101), kept apart from the page so
 // they can be tested directly: which seasons are comparable, and which value is favorable.
 import type { BattingSeason, ComparisonProfile, PitchingSeason } from './api';
+import { displayedValue, type CsvCell, type CsvTable } from './csv';
 import { fixed, innings, int, rate } from './format';
 
 export type View = 'batting' | 'pitching';
@@ -88,4 +89,35 @@ export function seasonAge(birthDate: string | null, season: number): number | nu
   const match = /^(\d{4})-(\d{2}-\d{2})/.exec(birthDate ?? '');
   if (!match) return null;
   return season - Number(match[1]) - (match[2]! > '06-30' ? 1 : 0);
+}
+
+/**
+ * The comparison as a CSV table (BSP-106): one row per player for the season and view shown,
+ * with the context rows and every statistic as displayed.  W–L is split into W and L.
+ */
+export function comparisonCsv(a: ComparedPlayer, b: ComparedPlayer, season: number, view: View): CsvTable {
+  const hand = view === 'batting' ? 'Bats' : 'Throws';
+  const statHeaders = (view === 'batting' ? BATTING_LINES : PITCHING_LINES)
+    .flatMap((l) => (l.key === 'wl' ? ['W', 'L'] : [l.label]));
+  const row = (p: ComparedPlayer): CsvCell[] => {
+    const s = (view === 'batting' ? p.batting : p.pitching).find((x) => x.season === season);
+    const stats = view === 'batting'
+      ? BATTING_LINES.map((l) => shown(l, s as BattingSeason | undefined))
+      : PITCHING_LINES.flatMap((l) => {
+          const ps = s as PitchingSeason | undefined;
+          return l.key === 'wl' ? [ps?.wins ?? null, ps?.losses ?? null] : [shown(l, ps)];
+        });
+    return [p.profile.id, p.profile.name, season, s?.teams ?? null, seasonAge(p.profile.birthDate, season),
+      p.profile.primaryPosition, view === 'batting' ? p.profile.bats : p.profile.throws, ...stats];
+  };
+  return {
+    headers: ['Player ID', 'Player', 'Season', 'Team', 'Age', 'Position', hand, ...statHeaders],
+    rows: [row(a), row(b)],
+  };
+}
+
+function shown<S>(line: StatLine<S>, s: S | undefined): CsvCell {
+  if (!s) return null;
+  const v = line.value(s);
+  return v === null ? null : displayedValue(line.format(v, s));
 }

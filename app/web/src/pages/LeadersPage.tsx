@@ -3,6 +3,7 @@ import { DataTable, type Column } from '../components/DataTable';
 import { Card, ErrorState, Loading, Select } from '../components/ui';
 import { WatchStar } from '../components/WatchStar';
 import { api, type LeaderRow } from '../lib/api';
+import { csvFilename } from '../lib/csv';
 import { fixed, int, rate } from '../lib/format';
 import { useAsync } from '../lib/hooks';
 import { BATTING_STAT_COLUMN, leagueRanks, PITCHING_STAT_COLUMN } from '../lib/leaders';
@@ -67,7 +68,8 @@ export function LeadersPage() {
     const ranked = (side === 'pitching' ? PITCHING_STAT_COLUMN : BATTING_STAT_COLUMN)[stat];
     const fixedColumns: Column<LeaderRow>[] = [
       // League rank by the chosen statistic: sorting the table does not change it.
-      { key: 'rank', header: '#', title: `League rank by ${data.label}`, value: (r) => ranks.get(r.playerId), align: 'right', stickyLeft: '0', width: '2.5rem' },
+      { key: 'rank', header: '#', csvHeader: 'League rank', title: `League rank by ${data.label}`, value: (r) => ranks.get(r.playerId), align: 'right', stickyLeft: '0', width: '2.5rem' },
+      { key: 'id', header: 'Player ID', value: (r) => r.playerId, exportOnly: true },
       { key: 'name', header: 'Player', value: (r) => r.playerName, stickyLeft: '2.5rem',
         render: (r) => (
           <span className="inline-flex items-center gap-1 whitespace-nowrap">
@@ -87,7 +89,7 @@ export function LeadersPage() {
         align: 'right', emphasis: true }];
     }
     return [...fixedColumns, ...(side === 'pitching' ? PITCHING_COLUMNS : BATTING_COLUMNS)
-      .map((c) => (c.key === ranked ? { ...c, emphasis: true, header: `${c.header} ★`, title: `${c.title} (ranking statistic)` } : c))];
+      .map((c) => (c.key === ranked ? { ...c, emphasis: true, header: `${c.header} ★`, csvHeader: c.header, title: `${c.title} (ranking statistic)` } : c))];
   };
 
   return (
@@ -117,7 +119,11 @@ export function LeadersPage() {
       {leaders.loading || !leaders.data ? <Loading /> : (
         <Card title={`${season} ${leaders.data.label} leaders`}>
           <DataTable<LeaderRow> rows={leaders.data.rows} rowKey={(r) => r.playerId} dense={view === 'expanded'}
-            columns={columns(leaders.data)} />
+            columns={columns(leaders.data)}
+            exportCsv={{
+              filename: csvFilename(`${side}_leaders`, season, stat, `top${leaders.data.rows.length}`),
+              note: `The file holds the top ${leaders.data.rows.length} shown, not every qualified player.`,
+            }} />
           <p className="mt-3 text-xs text-slate-500">
             # is the league rank by {leaders.data.label}
             {rateStat ? `, among players with at least ${qualifier} ${side === 'pitching' ? 'innings' : 'plate appearances'}` : ''}.

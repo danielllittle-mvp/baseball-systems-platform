@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { ExportCsvButton } from '../components/ExportCsvButton';
 import { Card, ErrorState, Loading } from '../components/ui';
 import { api, type WatchlistPlayer } from '../lib/api';
+import { displayedValue, type CsvTable } from '../lib/csv';
 import { fixed, rate } from '../lib/format';
 import { useAsync } from '../lib/hooks';
 import { MAX_PLAYERS, useWatchlist } from '../lib/watchlist';
@@ -14,6 +16,19 @@ export function latestLine(p: WatchlistPlayer): { season: number; label: string;
   if (bat) return { season: bat.season, label: 'OPS', value: rate(bat.ops) };
   if (pit) return { season: pit.season, label: 'ERA', value: fixed(pit.era) };
   return null;
+}
+
+/** The watchlist as a CSV table (BSP-106), in list order; a player no longer published is kept by id. */
+export function watchlistCsv(ids: string[], players: (WatchlistPlayer | null)[]): CsvTable {
+  return {
+    headers: ['Player ID', 'Player', 'Team', 'Position', 'Latest season', 'Latest statistic', 'Latest value', 'Note'],
+    rows: ids.map((id, i) => {
+      const p = players[i] ?? null;
+      const line = p ? latestLine(p) : null;
+      return [id, p?.name ?? null, p?.lastTeamId ?? null, p?.primaryPosition ?? null, line?.season ?? null,
+        line?.label ?? null, displayedValue(line?.value), p ? null : 'No longer in the published data'];
+    }),
+  };
 }
 
 export function WatchlistPage() {
@@ -65,7 +80,8 @@ export function WatchlistPage() {
           </p>
         </Card>
       ) : players.error ? <ErrorState error={players.error} /> : !players.data ? <Loading /> : (
-        <Card title={`${list.ids.length} player${list.ids.length === 1 ? '' : 's'}`}>
+        <Card title={`${list.ids.length} player${list.ids.length === 1 ? '' : 's'}`}
+          actions={<ExportCsvButton filename="player_watchlist.csv" table={() => watchlistCsv(list.ids, players.data ?? [])} />}>
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>

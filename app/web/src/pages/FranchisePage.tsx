@@ -5,6 +5,7 @@ import { Card, ErrorState, Loading, Stat } from '../components/ui';
 import { api, type TeamSeason } from '../lib/api';
 import { int, rate, signed } from '../lib/format';
 import { useAsync } from '../lib/hooks';
+import { csvFilename } from '../lib/csv';
 
 export function FranchisePage() {
   const { franchiseId = '' } = useParams();
@@ -35,10 +36,12 @@ export function FranchisePage() {
       </Card>
       <Card title="Season log">
         <DataTable<TeamSeason> dense rows={seasons} rowKey={(s) => `${s.season}-${s.teamId}`}
+          exportCsv={{ filename: csvFilename('franchise', summary.franchiseId, 'seasons') }}
           initialSort={{ key: 'season', dir: 'desc' }}
           columns={[
             { key: 'season', header: 'Year', value: (s) => s.season,
               render: (s) => <Link className="text-field hover:underline" to={`/teams/${s.teamId}/${s.season}`}>{s.season}</Link> },
+            { key: 'teamId', header: 'Team ID', value: (s) => s.teamId, exportOnly: true },
             { key: 'team', header: 'Team', value: (s) => s.teamName },
             { key: 'w', header: 'W', value: (s) => s.wins, align: 'right' },
             { key: 'l', header: 'L', value: (s) => s.losses, align: 'right' },

@@ -9,6 +9,7 @@ import { WatchStar } from '../components/WatchStar';
 import { Badge, Card, ErrorState, Loading, Stat } from '../components/ui';
 import { api, type BattingSeason, type PitchingSeason } from '../lib/api';
 import { date, fixed, height, innings, int, rate } from '../lib/format';
+import { csvFilename } from '../lib/csv';
 import { AGE_TITLE, ageLine, BATTING_DERIVED, PITCHING_DERIVED, seasonAge } from '../lib/derived';
 import { useAsync } from '../lib/hooks';
 
@@ -132,8 +133,10 @@ export function PlayerPage() {
           <div className="space-y-4">
             <CareerChart points={battingPoints} barLabel="Home runs" lineLabel="OPS" lineFormat={(v) => rate(v)} />
             <DataTable<BattingSeason> dense rows={batting} rowKey={(r) => String(r.season)}
+              exportCsv={{ filename: csvFilename('player', p.playerId, 'batting') }}
               initialSort={{ key: 'season', dir: 'asc' }}
               columns={[
+                { key: 'id', header: 'Player ID', value: () => p.playerId, exportOnly: true },
                 { key: 'season', header: 'Year', value: (r) => r.season },
                 { key: 'age', header: 'Age', title: AGE_TITLE, value: (r) => seasonAge(p.birthDate, r.season), align: 'right' },
                 { key: 'teams', header: 'Team', value: (r) => r.teams },
@@ -156,16 +159,20 @@ export function PlayerPage() {
           <div className="space-y-4">
             <CareerChart points={pitchingPoints} barLabel="Strikeouts" lineLabel="ERA" lineFormat={(v) => fixed(v)} invertLine />
             <DataTable<PitchingSeason> dense rows={pitching} rowKey={(r) => String(r.season)}
+              exportCsv={{ filename: csvFilename('player', p.playerId, 'pitching') }}
               initialSort={{ key: 'season', dir: 'asc' }}
               columns={[
+                { key: 'id', header: 'Player ID', value: () => p.playerId, exportOnly: true },
                 { key: 'season', header: 'Year', value: (r) => r.season },
                 { key: 'age', header: 'Age', title: AGE_TITLE, value: (r) => seasonAge(p.birthDate, r.season), align: 'right' },
                 { key: 'teams', header: 'Team', value: (r) => r.teams },
-                { key: 'wl', header: 'W–L', value: (r) => r.wins, render: (r) => `${r.wins}–${r.losses}`, align: 'right' },
+                { key: 'wl', header: 'W–L', csvHeader: 'W', csv: (r) => r.wins, value: (r) => r.wins, render: (r) => `${r.wins}–${r.losses}`, align: 'right' },
+                { key: 'l', header: 'L', value: (r) => r.losses, exportOnly: true },
                 { key: 'g', header: 'G', value: (r) => r.games, align: 'right' },
                 { key: 'gs', header: 'GS', value: (r) => r.gamesStarted, align: 'right' },
                 { key: 'sv', header: 'SV', value: (r) => r.saves, align: 'right' },
                 { key: 'ip', header: 'IP', title: 'Innings pitched; .1 and .2 are outs', value: (r) => r.ipOuts, render: (r) => innings(r.ipOuts), align: 'right' },
+                { key: 'outs', header: 'Outs', value: (r) => r.ipOuts, exportOnly: true },
                 { key: 'so', header: 'SO', value: (r) => r.strikeouts, align: 'right' },
                 { key: 'bb', header: 'BB', value: (r) => r.walks, align: 'right' },
                 { key: 'era', header: 'ERA', title: 'Earned run average: 27 × ER ÷ outs recorded', value: (r) => r.era, render: (r) => fixed(r.era), align: 'right' },

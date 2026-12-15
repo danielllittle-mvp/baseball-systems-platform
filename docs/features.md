@@ -86,6 +86,16 @@ The watchlist shows every listed player for the same season, with the same compa
 
 No new query: the watchlist's single GraphQL request asks for the additional season fields.  Code: `app/web/src/lib/watchlistSeasons.ts` and `app/web/src/pages/WatchlistPage.tsx`.  Tests: `app/web/src/__tests__/watchlist.test.tsx` and `csv.test.tsx`.
 
+## Watchlist workload indicators
+
+The watchlist shows the playing time behind each line and flags small samples, so a short hot streak is not mistaken for sustained performance.
+
+* PA (batting) or IP (pitching) sits beside the rate statistics for the season shown.
+* **⚠ Small sample** appears beside a player's name when the season line has fewer than 100 plate appearances, or fewer than 20 innings (60 outs recorded).  Its tooltip explains why: rate statistics can swing widely on so little playing time.  These are the thresholds the player profile already uses to flag season-over-season changes (`SMALL_SAMPLE` in `app/web/src/lib/changes.ts`).
+* The CSV file has a **Small sample** column (Yes or No; empty when the player did not play that season).
+
+Code: `isSmallSample` in `app/web/src/lib/watchlistSeasons.ts` and `app/web/src/pages/WatchlistPage.tsx`.  Tests: `app/web/src/__tests__/watchlist.test.tsx` and `csv.test.tsx`.
+
 ## Compare from leaderboards
 
 Analysts can compare two players straight from a leaderboard, without searching for them again.

@@ -7,7 +7,7 @@ import { csvFilename, displayedValue, type CsvTable } from '../lib/csv';
 import { useAsync } from '../lib/hooks';
 import { MAX_PLAYERS, useWatchlist } from '../lib/watchlist';
 import {
-  WATCH_BATTING, WATCH_PITCHING, defaultWatchView, seasonLine, watchlistSeasons,
+  WATCH_BATTING, WATCH_PITCHING, defaultWatchView, isSmallSample, seasonLine, smallSampleTitle, watchlistSeasons,
   type WatchMetric, type WatchView,
 } from '../lib/watchlistSeasons';
 
@@ -23,14 +23,15 @@ export function watchlistCsv(ids: string[], players: (WatchlistPlayer | null)[],
   season: number | null, view: WatchView): CsvTable {
   const metrics = metricsFor(view);
   return {
-    headers: ['Player ID', 'Player', 'Season', 'Team', 'Position', ...metrics.map((m) => m.label), 'Note'],
+    headers: ['Player ID', 'Player', 'Season', 'Team', 'Position', ...metrics.map((m) => m.label), 'Small sample', 'Note'],
     rows: ids.map((id, i) => {
       const p = players[i] ?? null;
       const line = p && season !== null ? seasonLine(p, season, view) : null;
       const note = !p ? (unavailable[i] ? 'Could not be loaded' : 'No longer in the published data')
         : !line && season !== null ? `Did not ${view === 'batting' ? 'bat' : 'pitch'} in ${season}` : null;
       return [id, p?.name ?? null, season, (line as { teams?: string } | null)?.teams ?? null, p?.primaryPosition ?? null,
-        ...metrics.map((m) => (line ? displayedValue(m.format(m.value(line))) : null)), note];
+        ...metrics.map((m) => (line ? displayedValue(m.format(m.value(line))) : null)),
+        line ? (isSmallSample(line, view) ? 'Yes' : 'No') : null, note];
     }),
   };
 }
@@ -165,6 +166,12 @@ export function WatchlistPage() {
                           <>
                             <Link className="text-field hover:underline" to={`/players/${id}`}>{p.name}</Link>
                             {!line && season !== null && <span className="ml-2 text-xs text-slate-500">{absence(view, season)}</span>}
+                            {line && isSmallSample(line, view) && (
+                              <span title={smallSampleTitle(view)}
+                                className="ml-2 whitespace-nowrap rounded bg-amber-50 px-1 text-xs text-amber-800">
+                                <span aria-hidden="true">⚠ </span>Small sample
+                              </span>
+                            )}
                           </>
                         ) : <span className="text-slate-500">{id} ({unavailable ? 'could not be loaded' : 'no longer in the published data'})</span>}
                       </th>
@@ -182,7 +189,7 @@ export function WatchlistPage() {
               </tbody>
             </table>
           </div>
-          <p className="mt-2 text-xs text-slate-500">Tick two players and choose Compare selected, or open Compare beside one player and choose the other there.  The comparison opens on this season and view.</p>
+          <p className="mt-2 text-xs text-slate-500">Tick two players and choose Compare selected, or open Compare beside one player and choose the other there.  The comparison opens on this season and view.  {view === 'batting' ? 'PA' : 'IP'} shows the playing time behind each line; ⚠ Small sample marks fewer than {view === 'batting' ? '100 plate appearances' : '20 innings'}, where rate statistics can swing widely.</p>
         </Card>
       )}
     </div>

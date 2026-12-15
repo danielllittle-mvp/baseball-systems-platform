@@ -171,11 +171,11 @@ test('the watchlist exports the season shown, in list order, and says who did no
       sluggingPct: 0.438, ops: 0.787 }], pitchingSeasons: [] } as WatchlistPlayer;
   const q = { ...p, id: 'bb01', name: 'Bo Bench', battingSeasons: [] } as WatchlistPlayer;
   expect(watchlistCsv(['aa01', 'bb01', 'gone01', 'down01'], [p, q, null, null], [false, false, false, true], 2025, 'batting')).toEqual({
-    headers: ['Player ID', 'Player', 'Season', 'Team', 'Position', 'PA', 'AVG', 'OBP', 'SLG', 'OPS', 'HR', 'Note'],
-    rows: [['aa01', 'Al Able', 2025, 'BAL', 'SS', 651, 0.274, 0.349, 0.438, 0.787, 17, null],
-      ['bb01', 'Bo Bench', 2025, null, 'SS', null, null, null, null, null, null, 'Did not bat in 2025'],
-      ['gone01', null, 2025, null, null, null, null, null, null, null, null, 'No longer in the published data'],
-      ['down01', null, 2025, null, null, null, null, null, null, null, null, 'Could not be loaded']],
+    headers: ['Player ID', 'Player', 'Season', 'Team', 'Position', 'PA', 'AVG', 'OBP', 'SLG', 'OPS', 'HR', 'Small sample', 'Note'],
+    rows: [['aa01', 'Al Able', 2025, 'BAL', 'SS', 651, 0.274, 0.349, 0.438, 0.787, 17, 'No', null],
+      ['bb01', 'Bo Bench', 2025, null, 'SS', null, null, null, null, null, null, null, 'Did not bat in 2025'],
+      ['gone01', null, 2025, null, null, null, null, null, null, null, null, null, 'No longer in the published data'],
+      ['down01', null, 2025, null, null, null, null, null, null, null, null, null, 'Could not be loaded']],
   });
   expect(fixed(2.21)).toBe('2.21'); // ERA values export as displayed
 });

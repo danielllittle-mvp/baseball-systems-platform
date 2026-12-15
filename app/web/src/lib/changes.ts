@@ -121,6 +121,13 @@ export function metricChange<T>(def: MetricDef<T>, previous: T, current: T): Met
 }
 
 /**
+ * Below these workloads a season is a small sample, where large swings are expected and say
+ * little: 100 plate appearances, or 60 outs recorded (20 innings).  Shared by the season
+ * comparison and the watchlist.
+ */
+export const SMALL_SAMPLE = { plateAppearances: 100, ipOuts: 60 } as const;
+
+/**
  * Compare the two most recent seasons with playing time.  Returns null with fewer than two.
  * smallSample flags a comparison where either season is below the workload threshold
  * (100 PA, or 20 innings), where large swings are expected and say little.
@@ -146,7 +153,7 @@ export function compareSeasons<T extends { season: number }>(
 }
 
 export const compareBatting = (seasons: BattingSeason[]) =>
-  compareSeasons(seasons, BATTING_METRICS, (s) => s.plateAppearances, 100);
+  compareSeasons(seasons, BATTING_METRICS, (s) => s.plateAppearances, SMALL_SAMPLE.plateAppearances);
 
 export const comparePitching = (seasons: PitchingSeason[]) =>
-  compareSeasons(seasons, PITCHING_METRICS, (s) => s.ipOuts, 60); // 20 innings
+  compareSeasons(seasons, PITCHING_METRICS, (s) => s.ipOuts, SMALL_SAMPLE.ipOuts);

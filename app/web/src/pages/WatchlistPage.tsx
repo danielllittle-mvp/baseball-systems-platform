@@ -19,14 +19,15 @@ export function latestLine(p: WatchlistPlayer): { season: number; label: string;
 }
 
 /** The watchlist as a CSV table (BSP-106), in list order; a player no longer published is kept by id. */
-export function watchlistCsv(ids: string[], players: (WatchlistPlayer | null)[]): CsvTable {
+export function watchlistCsv(ids: string[], players: (WatchlistPlayer | null)[], unavailable: boolean[] = []): CsvTable {
   return {
     headers: ['Player ID', 'Player', 'Team', 'Position', 'Latest season', 'Latest statistic', 'Latest value', 'Note'],
     rows: ids.map((id, i) => {
       const p = players[i] ?? null;
       const line = p ? latestLine(p) : null;
       return [id, p?.name ?? null, p?.lastTeamId ?? null, p?.primaryPosition ?? null, line?.season ?? null,
-        line?.label ?? null, displayedValue(line?.value), p ? null : 'No longer in the published data'];
+        line?.label ?? null, displayedValue(line?.value),
+        p ? null : unavailable[i] ? 'Could not be loaded' : 'No longer in the published data'];
     }),
   };
 }
@@ -79,9 +80,16 @@ export function WatchlistPage() {
             The list holds up to {MAX_PLAYERS} players.
           </p>
         </Card>
-      ) : players.error ? <ErrorState error={players.error} /> : !players.data ? <Loading /> : (
+      ) : players.error ? <ErrorState error={players.error} onRetry={players.reload} /> : !players.data ? <Loading /> : (
         <Card title={`${list.ids.length} player${list.ids.length === 1 ? '' : 's'}`}
-          actions={<ExportCsvButton filename="player_watchlist.csv" table={() => watchlistCsv(list.ids, players.data ?? [])} />}>
+          actions={<ExportCsvButton filename="player_watchlist.csv"
+            table={() => watchlistCsv(list.ids, players.data?.players ?? [], players.data?.unavailable)} />}>
+          {players.data.unavailable.some(Boolean) && (
+            <p role="status" className="mb-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              {players.data.unavailable.filter(Boolean).length} of {list.ids.length} players could not be loaded just now.
+              The rest of the list is shown; reload the page to try again.
+            </p>
+          )}
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
@@ -97,7 +105,8 @@ export function WatchlistPage() {
               </thead>
               <tbody>
                 {list.ids.map((id, i) => {
-                  const p = players.data?.[i] ?? null;
+                  const p = players.data?.players[i] ?? null;
+                  const unavailable = players.data?.unavailable[i] ?? false;
                   const line = p ? latestLine(p) : null;
                   const name = p?.name ?? id;
                   return (
@@ -112,7 +121,7 @@ export function WatchlistPage() {
                       </td>
                       <th scope="row" className="px-2 py-1 text-left font-normal">
                         {p ? <Link className="text-field hover:underline" to={`/players/${id}`}>{p.name}</Link>
-                          : <span className="text-slate-500">{id} (no longer in the published data)</span>}
+                          : <span className="text-slate-500">{id} ({unavailable ? 'could not be loaded' : 'no longer in the published data'})</span>}
                       </th>
                       <td className="px-2 py-1">{p?.lastTeamId ?? '—'}</td>
                       <td className="px-2 py-1">{p?.primaryPosition ?? '—'}</td>

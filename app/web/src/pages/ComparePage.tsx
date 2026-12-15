@@ -91,7 +91,7 @@ export function ComparePage() {
         <Card title="Player A">{slot('a')}</Card>
         <Card title="Player B">{slot('b')}</Card>
       </div>
-      {error && <ErrorState error={error} />}
+      {error && <ErrorState error={error} onRetry={ready ? pair.reload : single.reload} />}
       {ready && !data && !error && <Loading />}
       {data?.a && data.b && (
         <Comparison a={data.a} b={data.b} view={params.get('view')} season={Number(params.get('season')) || null}

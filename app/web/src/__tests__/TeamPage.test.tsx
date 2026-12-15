@@ -14,9 +14,10 @@ const player = (playerId: string, playerName: string, primaryPosition: string, b
 const PLAYERS = [
   player('twoway01', 'Two Way', 'DH', 158, 14, { games: 158, gamesStarted: 172 }), // two-way: starts at any position ≠ pitching starts
   player('catcher01', 'Back Stop', 'C', 120, 1, { pitchingGamesStarted: 0 }), // position player who pitched once, in relief
-  player('runner01', 'Pinch Runner', 'LF', 0, null),      // appeared without batting or pitching
-  player('starter01', 'Starting Arm', 'P', 0, 31),        // DH-era pitcher who never batted
+  player('runner01', 'Pinch Runner', 'LF', 0, null, { atBats: 0, hits: 0, homeRuns: 0, rbi: 0, battingAvg: null }), // appeared without batting or pitching
+  player('starter01', 'Starting Arm', 'P', 0, 31, { atBats: 0, hits: 0, homeRuns: 0, rbi: 0, battingAvg: null }), // DH-era pitcher who never batted
   player('oldarm01', 'Old Arm', 'P', 35, 35),             // pitcher who also batted (pre-DH era)
+  player('reliever01', 'Relief Arm', 'P', 1, 48, { atBats: 0, hits: 0, homeRuns: 0, rbi: 0, battingAvg: null }), // credited with a game batted, never batted
 ];
 
 beforeEach(() => {
@@ -35,14 +36,14 @@ afterEach(() => vi.unstubAllGlobals());
 test('roster tables follow participation: a two-way player is in both, position decides neither', async () => {
   render(<MemoryRouter initialEntries={['/teams/XYZ/2025']}>
     <Routes><Route path="/teams/:teamId/:season" element={<TeamPage />} /></Routes></MemoryRouter>);
-  const [batting, pitching] = await Promise.all([screen.findByText('Batting (4)'), screen.findByText('Pitching (4)')]);
+  const [batting, pitching] = await Promise.all([screen.findByText('Batting (4)'), screen.findByText('Pitching (5)')]);
   const names = (title: HTMLElement) => {
     let card: HTMLElement = title;
     while (!card.querySelector('table')) card = card.parentElement!;
     return within(card).getAllByRole('link').map((l) => l.textContent);
   };
   expect(names(batting).sort()).toEqual(['Back Stop', 'Old Arm', 'Pinch Runner', 'Two Way']);
-  expect(names(pitching).sort()).toEqual(['Back Stop', 'Old Arm', 'Starting Arm', 'Two Way']);
+  expect(names(pitching).sort()).toEqual(['Back Stop', 'Old Arm', 'Relief Arm', 'Starting Arm', 'Two Way']);
 });
 
 test('each table counts games within its own domain, not overall appearances', async () => {
@@ -55,9 +56,9 @@ test('each table counts games within its own domain, not overall appearances', a
     const heads = within(card).getAllByRole('columnheader').map((h) => h.textContent!.replace(/ [▴▾]$/, ''));
     return (h: string) => cells[heads.indexOf(h)]!.textContent;
   };
-  const pitching = await row('Pitching (4)', 'Two Way');
+  const pitching = await row('Pitching (5)', 'Two Way');
   expect([pitching('G'), pitching('GS')]).toEqual(['14', '14']);   // not 158 games and 172 starts at any position
-  const relief = await row('Pitching (4)', 'Back Stop');
+  const relief = await row('Pitching (5)', 'Back Stop');
   expect([relief('G'), relief('GS')]).toEqual(['1', '0']);
   const batting = await row('Batting (4)', 'Two Way');
   expect(batting('G')).toBe('158');

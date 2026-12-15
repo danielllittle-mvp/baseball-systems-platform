@@ -14,7 +14,11 @@ export const int = (v: number | null | undefined) => (v === null || v === undefi
 export const innings = (outs: number | null | undefined) =>
   outs === null || outs === undefined ? '—' : `${Math.floor(outs / 3).toLocaleString()}.${outs % 3}`;
 
-export const signed = (v: number) => (v > 0 ? `+${v}` : `${v}`);
+/** A signed whole number with a true minus sign, as elsewhere in the application: +12, −12, 0. */
+export const signed = (v: number) => (v > 0 ? `+${v}` : v < 0 ? `−${Math.abs(v)}` : '0');
+
+/** Pythagorean (expected) wins, always to one decimal so a column lines up: 80.3, 73.0. */
+export const pythag = (v: number | null | undefined) => fixed(v, 1);
 
 export const record = (w: number, l: number) => `${w}–${l}`;
 

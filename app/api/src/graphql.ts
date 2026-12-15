@@ -189,16 +189,20 @@ export function createGraphQL(repo: Repository, audit: AuditLog) {
     schema: createSchema({ typeDefs, resolvers }),
     graphqlEndpoint: '/api/graphql',
     landingPage: false,
-    // Unexpected errors are masked; an unavailable warehouse is reported as such.
+    // Unexpected errors are masked; an unavailable warehouse is reported as such.  A masked error
+    // keeps its path (the field of the client's own query that failed, such as p1.battingSeasons),
+    // so a client can keep the rest of a partial result; the path reveals nothing the client did
+    // not send.
     maskedErrors: {
       maskError: (error, message) => {
         const original = (error as { originalError?: unknown }).originalError;
+        const path = error instanceof GraphQLError ? error.path : undefined;
         if (original instanceof DataUnavailableError) {
-          return new GraphQLError(original.message, { extensions: { code: 'SERVICE_UNAVAILABLE' } });
+          return new GraphQLError(original.message, { path, extensions: { code: 'SERVICE_UNAVAILABLE' } });
         }
         // Deliberate errors (validation, authorization) are GraphQLErrors, raw or as the original.
         if (error instanceof GraphQLError && (!original || original instanceof GraphQLError)) return error;
-        return new GraphQLError(message);
+        return new GraphQLError(message, { path });
       },
     },
     // Express mounts Yoga as middleware, so the server context carries the Express request.

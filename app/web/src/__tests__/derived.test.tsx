@@ -67,6 +67,8 @@ describe('player page', () => {
   test('shows the season age in the header and an Age column, with derived columns and their definitions', async () => {
     render(<MemoryRouter initialEntries={['/players/examppl01']}><Routes><Route path="/players/:playerId" element={<PlayerPage />} /></Routes></MemoryRouter>);
     expect(await screen.findByText('Age 23 in the 2025 season')).toBeInTheDocument(); // born July 4: 23 on June 30, 2025
+    // A batter with no pitching seasons gets no batting/pitching toggle (product review).
+    expect(screen.queryByRole('button', { name: 'pitching' })).toBeNull();
     const table = screen.getAllByRole('table').at(-1)!;
     const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent?.replace(/ [▴▾]$/, ''));
     expect(headers.slice(0, 3)).toEqual(['Year', 'Age', 'Team']);

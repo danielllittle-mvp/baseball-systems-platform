@@ -127,11 +127,45 @@ test('a player no longer in the published data is shown and can be removed', asy
   expect(await screen.findByText(/gone01 \(no longer in the published data\)/)).toBeInTheDocument();
 });
 
+test('a player who cannot be loaded is marked, and the rest of the list is still shown', async () => {
+  localStorage.setItem(storageKey(user), '["alpha01","bravo01","gone01"]');
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    if (url === '/api/config') return json({ homeFranchiseId: null, assistantEnabled: false, release: 'R1', user: { name: user, roles: ['viewer'] } });
+    if (url === '/api/graphql') {
+      // bravo01's seasons failed: GraphQL nulls that player and reports the error with its path.
+      return json({ data: { p0: PLAYERS.alpha01, p1: null, p2: null },
+        errors: [{ message: 'Unexpected error.', path: ['p1', 'battingSeasons'] }] });
+    }
+    return json([]);
+  }));
+  app();
+  expect(await screen.findByRole('link', { name: 'Al Alpha' })).toBeInTheDocument();
+  expect(screen.getByText(/bravo01 \(could not be loaded\)/)).toBeInTheDocument();
+  expect(screen.getByText(/gone01 \(no longer in the published data\)/)).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('1 of 3 players could not be loaded just now');
+  expect(screen.queryByText(/Could not load data/)).toBeNull();
+});
+
+test('a failure the API cannot attribute to a player is never shown as "no longer published"', async () => {
+  localStorage.setItem(storageKey(user), '["alpha01","bravo01"]');
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    if (url === '/api/config') return json({ homeFranchiseId: null, assistantEnabled: false, release: 'R1', user: { name: user, roles: ['viewer'] } });
+    if (url === '/api/graphql') return json({ data: { p0: PLAYERS.alpha01, p1: null }, errors: [{ message: 'Unexpected error.' }] });
+    return json([]);
+  }));
+  app();
+  expect(await screen.findByRole('link', { name: 'Al Alpha' })).toBeInTheDocument();
+  expect(screen.getByText(/bravo01 \(could not be loaded\)/)).toBeInTheDocument();
+  expect(screen.queryByText(/no longer in the published data/)).toBeNull();
+});
+
 test('when the browser refuses storage the list still works for the visit and says so', async () => {
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
   app('/stars');
   fireEvent.click(await screen.findByRole('button', { name: 'Add Al Alpha to watchlist' }));
-  expect(screen.getByRole('button', { name: 'Remove Al Alpha from watchlist' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Remove Al Alpha from watchlist' })).toBeInTheDocument();
   vi.restoreAllMocks();
 });
 

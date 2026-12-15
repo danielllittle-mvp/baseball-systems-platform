@@ -57,7 +57,7 @@ export function LeadersPage() {
     [season, side, stat, qualifier],
   );
 
-  if (seasons.error) return <ErrorState error={seasons.error} />;
+  if (seasons.error) return <ErrorState error={seasons.error} onRetry={seasons.reload} />;
   if (!seasons.data || !season) return <Loading />;
   const format = (v: number) => (side === 'batting' ? (RATE_STATS.has(stat) ? rate(v) : String(v))
     : stat === 'era' || stat === 'whip' ? fixed(v) : stat === 'k9' ? fixed(v, 1) : String(v));
@@ -115,7 +115,7 @@ export function LeadersPage() {
           ))}
         </div>
       </div>
-      {leaders.error && <ErrorState error={leaders.error} />}
+      {leaders.error && <ErrorState error={leaders.error} onRetry={leaders.reload} />}
       {leaders.loading || !leaders.data ? <Loading /> : (
         <Card title={`${season} ${leaders.data.label} leaders`}>
           <DataTable<LeaderRow> rows={leaders.data.rows} rowKey={(r) => r.playerId} dense={view === 'expanded'}

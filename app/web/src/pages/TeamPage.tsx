@@ -2,7 +2,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DataTable, type Column } from '../components/DataTable';
 import { Badge, Card, ErrorState, Loading, Select, Stat } from '../components/ui';
 import { api, type RosterPlayer } from '../lib/api';
-import { fixed, innings, int, rate, record, signed } from '../lib/format';
+import { fixed, innings, int, pythag, rate, record, signed } from '../lib/format';
 import { useAsync } from '../lib/hooks';
 import { csvFilename } from '../lib/csv';
 
@@ -16,13 +16,15 @@ export function TeamPage() {
     [roster.data?.team.franchiseId],
   );
 
-  if (roster.error) return <ErrorState error={roster.error} />;
+  if (roster.error) return <ErrorState error={roster.error} onRetry={roster.reload} />;
   if (!roster.data) return <Loading />;
   const { team, players, hrLeaders } = roster.data;
   // Tables follow participation, not position (SR-001): a two-way player, or a position player
-  // who pitched, appears in both.  A player who did not pitch is always in the position-player
-  // table, so pinch-runners and defensive replacements without a plate appearance are kept.
-  const hitters = players.filter((p) => (p.battingGames ?? 0) > 0 || (p.pitchingGames ?? 0) === 0);
+  // who pitched, appears in both.  A player who pitched is in the batting table only if he
+  // batted (at least one at-bat): relievers are often credited with a game batted without ever
+  // coming to the plate.  A player who did not pitch is always in the batting table, so
+  // pinch-runners and defensive replacements without an at-bat are kept.
+  const hitters = players.filter((p) => (p.atBats ?? 0) > 0 || (p.pitchingGames ?? 0) === 0);
   const pitchers = players.filter((p) => (p.pitchingGames ?? 0) > 0);
   // Future value appears only when the API included it (users with the scouting role).
   const showFv = players.some((p) => 'futureValue' in p);
@@ -53,7 +55,7 @@ export function TeamPage() {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <Stat label="Record" value={record(team.wins, team.losses)} hint={rate(team.winPct)} />
         <Stat label="Run differential" value={signed(team.runDifferential)} />
-        <Stat label="Pythagorean wins" value={team.pythagWins} />
+        <Stat label="Pythagorean wins" value={pythag(team.pythagWins)} />
         <Stat label="Attendance" value={int(team.attendance)} />
         <Stat label="Postseason" value={team.wonWorldSeries ? 'Won WS' : team.wonPennant ? 'Pennant'
           : team.wonDivision ? 'Division' : team.wonWildCard ? 'Wild card' : '—'} />

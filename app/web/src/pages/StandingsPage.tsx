@@ -4,7 +4,7 @@ import { DataTable } from '../components/DataTable';
 import { Card, ErrorState, Loading, Select } from '../components/ui';
 import { api, type TeamSeason } from '../lib/api';
 import { useClub } from '../lib/club';
-import { rate, signed } from '../lib/format';
+import { pythag, rate, signed } from '../lib/format';
 import { useAsync } from '../lib/hooks';
 
 const DIVISIONS: Record<string, string> = { E: 'East', C: 'Central', W: 'West' };
@@ -20,7 +20,7 @@ export function StandingsPage() {
     [season],
   );
 
-  if (seasons.error) return <ErrorState error={seasons.error} />;
+  if (seasons.error) return <ErrorState error={seasons.error} onRetry={seasons.reload} />;
   if (!season || !seasons.data) return <Loading />;
 
   const groups = new Map<string, TeamSeason[]>();
@@ -36,7 +36,7 @@ export function StandingsPage() {
         <Select label="Season" value={season} onChange={(v) => setParams({ season: String(v) })}
           options={seasons.data.map((s) => ({ value: s, label: String(s) }))} />
       </div>
-      {standings.error && <ErrorState error={standings.error} />}
+      {standings.error && <ErrorState error={standings.error} onRetry={standings.reload} />}
       {standings.loading ? <Loading /> : (
         <>
           <Card title="Wins vs. run differential (dashed line: least-squares fit)">
@@ -57,7 +57,7 @@ export function StandingsPage() {
                     { key: 'pct', header: 'Pct', value: (t) => t.winPct, render: (t) => rate(t.winPct), align: 'right' },
                     { key: 'rd', header: 'RD', value: (t) => t.runDifferential, render: (t) => signed(t.runDifferential), align: 'right',
                       title: 'Run differential' },
-                    { key: 'py', header: 'pyW', value: (t) => t.pythagWins, align: 'right', title: 'Pythagorean wins' },
+                    { key: 'py', header: 'pyW', value: (t) => t.pythagWins, render: (t) => pythag(t.pythagWins), align: 'right', title: 'Pythagorean wins' },
                   ]} />
               </Card>
             ))}

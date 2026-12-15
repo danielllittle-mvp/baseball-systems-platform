@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { RELEASE_EVENT } from './api';
 
 /** Increments whenever a newer GOLD release is seen, so data on screen is reloaded together. */
@@ -18,12 +18,18 @@ export interface AsyncState<T> {
   loading: boolean;
 }
 
+export interface AsyncResult<T> extends AsyncState<T> {
+  /** Load again, for example from a "Try again" button after an error. */
+  reload: () => void;
+}
+
 /**
  * Run an async loader whenever deps change, and again when a newer GOLD release is seen, so a
  * page never shows data from two releases.  Cancels stale requests so results never arrive out of order.
  */
-export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: unknown[]): AsyncState<T> {
+export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: unknown[]): AsyncResult<T> {
   const release = useReleaseVersion();
+  const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<AsyncState<T>>({ data: undefined, error: undefined, loading: true });
   useEffect(() => {
     const controller = new AbortController();
@@ -38,8 +44,9 @@ export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: unk
         if (!controller.signal.aborted && error.name !== 'AbortError') setState({ data: undefined, error, loading: false });
       });
     return () => controller.abort();
-  }, [...deps, release]);
-  return state;
+  }, [...deps, release, attempt]);
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
+  return { ...state, reload };
 }
 
 /** Debounce a fast-changing value (search boxes). */

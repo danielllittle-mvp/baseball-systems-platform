@@ -33,7 +33,7 @@ export function PlayersPage() {
           setParams(e.target.value ? { q: e.target.value } : {}, { replace: true });
         }}
       />
-      {results.error && <ErrorState error={results.error} />}
+      {results.error && <ErrorState error={results.error} onRetry={results.reload} />}
       {q.length >= 2 && results.loading && <Loading label="Searching" />}
       {results.data && (
         <Card title={`${results.data.total.toLocaleString()} matches`}

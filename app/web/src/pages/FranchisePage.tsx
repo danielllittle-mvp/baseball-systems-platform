@@ -11,7 +11,7 @@ export function FranchisePage() {
   const { franchiseId = '' } = useParams();
   const navigate = useNavigate();
   const state = useAsync((s) => api.franchise(franchiseId, s), [franchiseId]);
-  if (state.error) return <ErrorState error={state.error} />;
+  if (state.error) return <ErrorState error={state.error} onRetry={state.reload} />;
   if (!state.data) return <Loading />;
   const { summary, seasons } = state.data;
   const best = [...seasons].sort((a, b) => b.winPct - a.winPct)[0];

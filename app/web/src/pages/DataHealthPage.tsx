@@ -9,7 +9,7 @@ type DQ = OpsSummary['dataQuality'][number];
 /** What a data engineer checks first each morning: did the data arrive, reconcile, pass checks, and publish? */
 export function DataHealthPage() {
   const state = useAsync((s) => api.opsSummary(s), []);
-  if (state.error) return <ErrorState error={state.error} />;
+  if (state.error) return <ErrorState error={state.error} onRetry={state.reload} />;
   if (!state.data) return <Loading />;
   const { freshness, runs, dataQuality, reconciliation, feeds, idExceptions } = state.data;
   const failing = dataQuality.filter((d) => d.status === 'FAIL');

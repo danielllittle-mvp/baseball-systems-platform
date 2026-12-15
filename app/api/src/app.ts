@@ -6,6 +6,7 @@ import { askAssistant } from './assistant/assistant.js';
 import type { Cache } from './cache.js';
 import type { DataSource } from './db/types.js';
 import { createGraphQL } from './graphql.js';
+import { createReleaseWatcher } from './release.js';
 import { BATTING_STATS, PITCHING_STATS, createRepository } from './repository.js';
 import { HttpError, franchiseId, parse, playerId, schemas, season, teamId } from './validation.js';
 
@@ -22,11 +23,27 @@ export interface AppOptions {
   /** Anthropic client; when absent the assistant endpoint reports that it is disabled. */
   assistant?: { client: Parameters<typeof askAssistant>[0]; model: string } | null;
   logger?: Pick<Console, 'info' | 'error'> | Record<string, never>;
+  /** How often to check GOLD.RELEASE for a new release (default one minute). */
+  releaseCheckMs?: number;
 }
 
-export function createApp({ db, cache, corsOrigins = [], homeFranchiseId = null, assistant = null, logger = console }: AppOptions) {
+export function createApp({
+  db,
+  cache,
+  corsOrigins = [],
+  homeFranchiseId = null,
+  assistant = null,
+  logger = console,
+  releaseCheckMs = 60_000,
+}: AppOptions) {
   const repo = createRepository(db, cache);
   const log = logger as Partial<Pick<Console, 'info' | 'error'>>;
+  const release = createReleaseWatcher({
+    db,
+    cache,
+    intervalMs: releaseCheckMs,
+    onError: (err) => log.error?.(JSON.stringify({ msg: 'release check failed', error: String(err) })),
+  });
   const app = express();
   app.disable('x-powered-by');
   app.use(helmet({ contentSecurityPolicy: false })); // API only; the web app sets its own CSP
@@ -42,9 +59,14 @@ export function createApp({ db, cache, corsOrigins = [], homeFranchiseId = null,
     next();
   });
 
+  // Before serving data, make sure cached responses belong to the live GOLD release.
+  app.use('/api', (_req, _res, next) => {
+    release.refresh().then(() => next(), next);
+  });
+
   app.get('/api/health', route(async (_req, res) => {
     await db.query('SELECT 1 AS OK');
-    res.json({ status: 'ok', dataSource: db.name });
+    res.json({ status: 'ok', dataSource: db.name, release: release.current() });
   }));
 
   // Runtime configuration for the web app: the optional default club and enabled features.

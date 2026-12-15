@@ -1,0 +1,9 @@
+{
+ "sql": "SELECT RELEASE_ID FROM GOLD.RELEASE",
+ "binds": [],
+ "rows": [
+  {
+   "releaseId": "20261214T120000"
+  }
+ ]
+}

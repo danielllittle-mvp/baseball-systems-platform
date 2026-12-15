@@ -28,7 +28,7 @@ Separate warehouses keep interactive queries from queuing behind loads and make 
 * Auto-suspend at 60 seconds and statement timeouts on every warehouse.
 * All pipeline queries carry `QUERY_TAG = 'bbdp'` for attribution.
 * Gold is published by schema swap, a metadata operation that uses no compute, and partial refreshes start from a zero-copy clone of the live release.
-* Application reads are kept cheap: the API caches slow-changing queries for five minutes, Snowflake's result cache serves repeated identical queries without warehouse time, and the app warehouse suspends after 60 idle seconds ([decision 0009](decisions/0009-api-reads-snowflake-directly.md)).
+* Application reads are kept cheap: the API caches slow-changing queries for up to five minutes (cleared when a new release goes live), Snowflake's result cache serves repeated identical queries without warehouse time, and the app warehouse suspends after 60 idle seconds ([decision 0009](decisions/0009-api-reads-snowflake-directly.md)).
 * `snowflake/ops/cost_monitoring.sql` attributes credits to the app warehouse separately, so the cost of interactive use is visible on its own.
 * Review: `snowflake/ops/cost_monitoring.sql`.
 

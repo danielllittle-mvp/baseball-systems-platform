@@ -13,6 +13,8 @@ export interface AppConfig {
   port: number;
   corsOrigins: string[];
   cacheTtlMs: number;
+  /** How often the API checks GOLD.RELEASE and clears its cache after a new release. */
+  releaseCheckMs: number;
   /** Club whose perspective the UI highlights (a Lahman franchise id); configuration, not code. */
   homeFranchiseId: string | null;
   anthropic: { apiKey: string | null; model: string };
@@ -25,6 +27,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     port: Number(env.PORT ?? 4000),
     corsOrigins: (env.CORS_ORIGINS ?? 'http://localhost:5173').split(',').map((s) => s.trim()),
     cacheTtlMs: Number(env.CACHE_TTL_MS ?? 5 * 60 * 1000),
+    releaseCheckMs: Number(env.RELEASE_CHECK_MS ?? 60 * 1000),
     homeFranchiseId: /^[A-Z]{2,4}$/.test(home) ? home : null,
     anthropic: { apiKey: env.ANTHROPIC_API_KEY || null, model: env.ANTHROPIC_MODEL ?? 'claude-sonnet-5-5' },
     snowflake: {

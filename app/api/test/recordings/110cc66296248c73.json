@@ -4,7 +4,7 @@
  "rows": [
   {
    "runId": "592d645c-e029-45f6-8f22-4feb9ddcc10f",
-   "pipeline": "build_silver_gold",
+   "pipeline": "build_check_publish",
    "batchId": "20261214T120000",
    "triggeredBy": "fixture_build",
    "startedAt": "2026-12-15T00:10:43.000Z",

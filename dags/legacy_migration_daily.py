@@ -1,7 +1,11 @@
 """Daily SQL Server -> Snowflake migration pipeline.
 
-extract -> load_bronze -> reconcile (cutover gate) -> build_silver_gold (DQ gate,
-atomic GOLD release swap) -> report_parity
+extract -> load_bronze -> reconcile (gate) -> build_check_publish:
+  SILVER -> GOLD candidate -> data quality (gate) -> legacy report parity (gate) -> atomic release swap
+
+Any failed gate stops the run and the current GOLD release stays live.  The checks and the
+publish share one task, holding the single-slot gold_release pool, so no other release can
+overwrite the candidate between them.
 
 The batch id is the run's logical timestamp, so re-running or backfilling a date
 reprocesses exactly that batch; every step is idempotent for its batch.
@@ -47,24 +51,18 @@ def legacy_migration_daily():
 
         step_reconcile(batch_id, triggered_by="airflow")
 
-    @task(retries=1, pool="gold_release")  # one GOLD release is built and published at a time
-    def build_silver_gold(batch_id: str) -> list[str]:
+    # retries=0: a failed data quality or parity gate is a data problem, not a transient failure.
+    @task(retries=0, pool="gold_release")
+    def build_check_publish(batch_id: str) -> list[str]:
         from bbdp.pipelines import step_build_and_publish
 
         return step_build_and_publish(batch_id, triggered_by="airflow")
 
-    @task(retries=0)
-    def report_parity(_published: list[str]) -> None:
-        from bbdp.pipelines import step_parity
-
-        step_parity(triggered_by="airflow")
-
     rows = extract(BATCH_ID)
     loaded = load_bronze(BATCH_ID, rows)
     gate = reconcile(BATCH_ID, loaded)
-    published = build_silver_gold(BATCH_ID)
+    published = build_check_publish(BATCH_ID)
     gate >> published
-    report_parity(published)
 
 
 legacy_migration_daily()

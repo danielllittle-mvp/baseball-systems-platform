@@ -14,6 +14,7 @@ const assistant = config.anthropic.apiKey
 const app = createApp({
   db,
   cache: createCache({ ttlMs: config.cacheTtlMs }),
+  releaseCheckMs: config.releaseCheckMs,
   corsOrigins: config.corsOrigins,
   homeFranchiseId: config.homeFranchiseId,
   assistant,

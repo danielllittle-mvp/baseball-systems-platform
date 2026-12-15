@@ -26,37 +26,40 @@ sequenceDiagram
   alt any mismatch
     AF-->>AF: fail, alert, keep consumers on current GOLD
   else all match
-    AF->>SF: build SILVER, build GOLD_STAGING
-    AF->>SF: run data quality checks
-    alt blocking check failed
-      AF-->>AF: fail, alert, GOLD unchanged
-    else passed
+    AF->>SF: build SILVER, build GOLD_STAGING (candidate)
+    AF->>SF: run data quality checks on the candidate
+    AF->>MS: legacy report aggregates
+    AF->>SF: candidate aggregates (report parity)
+    alt blocking check failed or unapproved parity mismatch
+      AF-->>AF: fail, alert, current GOLD release stays live
+    else all gates passed
       AF->>SF: write RELEASE, grant read access, SWAP GOLD_STAGING WITH GOLD (atomic)
-      AF->>MS: legacy report aggregates
-      AF->>SF: GOLD aggregates (parity)
     end
   end
+  Note over AF,SF: The API notices the new GOLD.RELEASE id within a minute and clears its cache
 ```
 
 `bbdp/catalog.py` is the single description of the legacy tables.  The SQL Server DDL, the extract, the bronze DDL (generated into `V002`), the `COPY` column lists, and the reconciliation queries are all derived from it, and a test fails if the committed migration drifts from the catalog.
 
 ## Cutover approach
 
-Each legacy report has a gold rebuild and a parity specification (`bbdp/parity.py`).  A downstream report, model, or application moves from the SQL Server view to the gold table only after:
+Each legacy report has a gold rebuild and a parity specification (`bbdp/parity.py`).  Every release must pass three gates, in order, before it is published:
 
 1. source-to-bronze reconciliation matches for the batch,
-2. gold publishes with no blocking data quality failures, and
-3. parity between the legacy view and the gold table holds within tolerance.
+2. no blocking data quality check fails on the candidate, and
+3. every legacy report agrees with its rebuild in the candidate, within tolerance.
 
-Until then, consumers stay on the legacy view.  The migration therefore proceeds report by report, and each cutover is reversible by pointing the consumer back.
+Parity is checked against `GOLD_STAGING`, not after publication, so a release that disagrees with the legacy system never reaches consumers.  A deliberate difference, such as a corrected legacy defect, must be approved in `ACCEPTED_DIFFERENCES` (with a reason, an approver, and a date, through code review); it is then recorded as `ACCEPTED` with its reason rather than blocking.  Roster refreshes skip parity: they clone the live release, which already passed it, and change only `CURRENT_ROSTERS`, which has no legacy report.
+
+Downstream reports, models, and applications still move from a SQL Server view to the gold table one at a time, once their owners have reviewed the parity history in `OPS.PARITY_RESULTS`, and each cutover is reversible by pointing the consumer back.
 
 ## Publishing a release
 
 Gold is published as one release, never table by table ([decision 0003](decisions/0003-atomic-gold-releases.md)):
 
 1. A build starts by dropping `GOLD_STAGING.RELEASE`, which marks the schema as an incomplete candidate.
-2. Every gold table is rebuilt in `GOLD_STAGING`, and every data quality check runs against it.
-3. If no blocking check failed, the publish step confirms that every gold table is present, drops any table the SQL no longer builds, writes `DATA_FRESHNESS` and finally `RELEASE` (the release id is the batch id), and grants read access to the candidate.
+2. Every gold table is rebuilt in `GOLD_STAGING`; every data quality check and the legacy report parity checks run against it.
+3. If every gate passed, the publish step confirms that every gold table is present, drops any table the SQL no longer builds, writes `DATA_FRESHNESS` and finally `RELEASE` (the release id is the batch id), and grants read access to the candidate.
 4. `ALTER SCHEMA GOLD_STAGING SWAP WITH GOLD` exchanges the two schemas in one metadata operation.  The step then confirms that `GOLD.RELEASE` names the new release and removes read access from the replaced release.
 5. The replaced release stays in `GOLD_STAGING` until the next build starts, so `rollback-gold` can swap it back.  Rollback is refused once a newer build has begun, because the schema no longer holds a complete release.
 
@@ -93,7 +96,7 @@ flowchart LR
 * Input is validated with zod before any query; values are always bound parameters, and the few interpolated tokens (sort columns, limits) come from allow-lists or validated integers.
 * GraphQL resolves nested players through a per-request DataLoader, so a 40-player roster costs one batched lookup.
 * The API connects as a key-pair service user with a role that can only read `GOLD` and `OPS`, on its own X-Small warehouse with a two-minute statement timeout and 60-second auto-suspend.
-* Slow-changing queries are cached in the API for five minutes, and Snowflake's result cache serves repeated identical queries without warehouse time; gold is republished daily.  Why the API reads Snowflake directly rather than a separate application database: [decision 0009](decisions/0009-api-reads-snowflake-directly.md).
+* Slow-changing queries are cached in the API for up to five minutes, and Snowflake's result cache serves repeated identical queries without warehouse time.  The cache is release-aware: the API reads `GOLD.RELEASE` at most once a minute and clears the cache when the release id changes, so responses never outlive their release by more than a minute.  `/api/health` reports the live release id.  Why the API reads Snowflake directly rather than a separate application database: [decision 0009](decisions/0009-api-reads-snowflake-directly.md).
 
 ## AI assistant
 

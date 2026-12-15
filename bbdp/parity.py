@@ -1,8 +1,15 @@
 """Report parity: legacy SQL Server reports versus their Snowflake GOLD rebuilds.
 
-Before a downstream report, model, or app is cut over from a legacy view to a
-GOLD table, both must agree.  Each comparison aggregates the same metrics on
-both sides; results are written to OPS.PARITY_RESULTS.
+Parity is a publication gate.  It runs against the GOLD_STAGING candidate, after the
+data quality checks and before the release swap: if a migrated report disagrees with
+its legacy report, the release is not published and consumers keep the current one.
+Each comparison aggregates the same metrics on both sides; every result is written to
+OPS.PARITY_RESULTS.
+
+A deliberate difference (for example, the migration corrects a known legacy defect)
+would otherwise block every release, so it must be approved explicitly in
+ACCEPTED_DIFFERENCES, with a reason and an approver.  Approved differences are
+recorded as ACCEPTED, with the reason in NOTE; they never become silent.
 """
 
 from __future__ import annotations
@@ -62,40 +69,91 @@ SPECS = [
 
 
 @dataclass(frozen=True)
+class AcceptedDifference:
+    """A reviewed, approved difference between a legacy report metric and its rebuild."""
+
+    legacy_report: str
+    metric: str
+    reason: str
+    approved_by: str
+    approved_on: str  # ISO date
+
+    @property
+    def note(self) -> str:
+        return f"Accepted difference: {self.reason} (approved by {self.approved_by}, {self.approved_on})"
+
+
+# Changes to this list go through code review.  Empty: every metric must match.
+ACCEPTED_DIFFERENCES: list[AcceptedDifference] = []
+
+
+@dataclass(frozen=True)
 class ParityResult:
     spec: ParitySpec
     metric: str
     legacy: Decimal | None
     snowflake: Decimal | None
+    accepted: AcceptedDifference | None = None
+
+    @property
+    def matches(self) -> bool:
+        if self.legacy is None and self.snowflake is None:
+            return True
+        if self.legacy is None or self.snowflake is None:
+            return False
+        return abs(self.legacy - self.snowflake) <= TOLERANCE
 
     @property
     def status(self) -> str:
-        if self.legacy is None and self.snowflake is None:
+        if self.matches:
             return "MATCH"
-        if self.legacy is None or self.snowflake is None:
-            return "MISMATCH"
-        return "MATCH" if abs(self.legacy - self.snowflake) <= TOLERANCE else "MISMATCH"
+        return "ACCEPTED" if self.accepted else "MISMATCH"
+
+    @property
+    def blocks_publish(self) -> bool:
+        return self.status == "MISMATCH"
+
+    @property
+    def note(self) -> str | None:
+        return self.accepted.note if self.accepted and not self.matches else None
 
 
 def _dec(value) -> Decimal | None:
     return None if value is None else Decimal(str(value))
 
 
-def run_parity(mssql_conn, sf_conn, run_id: str) -> list[ParityResult]:
+def _accepted(spec: ParitySpec, metric: str) -> AcceptedDifference | None:
+    return next((a for a in ACCEPTED_DIFFERENCES if a.legacy_report == spec.legacy_report and a.metric == metric), None)
+
+
+def run_parity(mssql_conn, sf_conn, run_id: str, gold_schema: str = "GOLD") -> list[ParityResult]:
+    """Compare every legacy report with its rebuild in `gold_schema` (GOLD_STAGING before a publish)."""
+    if gold_schema not in ("GOLD", "GOLD_STAGING"):
+        raise ValueError(f"Unexpected gold schema {gold_schema!r}")
     results = []
     ms_cur, sf_cur = mssql_conn.cursor(), sf_conn.cursor()
     for spec in SPECS:
         names = list(spec.metrics)
+        table = spec.gold_table.replace("GOLD.", f"{gold_schema}.", 1)
         ms_cur.execute(f"SELECT {', '.join(spec.metrics[n][0] for n in names)} FROM {spec.legacy_report}")
-        sf_cur.execute(f"SELECT {', '.join(spec.metrics[n][1] for n in names)} FROM {spec.gold_table}")
+        sf_cur.execute(f"SELECT {', '.join(spec.metrics[n][1] for n in names)} FROM {table}")
         ms_row, sf_row = ms_cur.fetchone(), sf_cur.fetchone()
         for i, name in enumerate(names):
-            results.append(ParityResult(spec, name, _dec(ms_row[i]), _dec(sf_row[i])))
+            results.append(ParityResult(spec, name, _dec(ms_row[i]), _dec(sf_row[i]), _accepted(spec, name)))
     for r in results:
         sf_cur.execute(
             "INSERT INTO OPS.PARITY_RESULTS (RUN_ID, LEGACY_REPORT, GOLD_TABLE, METRIC, LEGACY_VALUE, "
-            "SNOWFLAKE_VALUE, STATUS, CHECKED_AT) "
-            "SELECT %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ",
-            (run_id, r.spec.legacy_report, r.spec.gold_table, r.metric, r.legacy, r.snowflake, r.status),
+            "SNOWFLAKE_VALUE, STATUS, NOTE, CHECKED_AT) "
+            "SELECT %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ",
+            (
+                run_id,
+                r.spec.legacy_report,
+                r.spec.gold_table.replace("GOLD.", f"{gold_schema}.", 1),
+                r.metric,
+                r.legacy,
+                r.snowflake,
+                r.status,
+                r.note,
+            ),
         )
     return results

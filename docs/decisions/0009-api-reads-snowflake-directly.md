@@ -9,7 +9,7 @@ The platform consolidates baseball data on Snowflake, with SQL Server retired re
 The copy reduces Snowflake compute for interactive traffic and isolates the application from warehouse availability.  It also adds a third database to operate, back up, and secure, a copy job that can fail, and a second definition of every served table that must track gold, for a team whose stated direction is consolidating on Snowflake.
 
 ## Decision
-The API reads Snowflake gold directly, through a key-pair service user with the read-only `BASEBALL_APP_READER` role on a dedicated X-Small warehouse (`BASEBALL_APP_WH`) with 60-second auto-suspend and a two-minute statement timeout.  Repeated reads are absorbed by the API's five-minute cache for slow-changing queries and by Snowflake's result cache.
+The API reads Snowflake gold directly, through a key-pair service user with the read-only `BASEBALL_APP_READER` role on a dedicated X-Small warehouse (`BASEBALL_APP_WH`) with 60-second auto-suspend and a two-minute statement timeout.  Repeated reads are absorbed by the API's cache for slow-changing queries, which is cleared within a minute of a new GOLD release, and by Snowflake's result cache.
 
 ## Consequences
 * One system of record for every consumer: reports, models, analysts, and the application see the same published tables.

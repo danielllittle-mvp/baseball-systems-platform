@@ -5,8 +5,9 @@ Order of operations for one batch:
   2. Start a candidate: drop GOLD_STAGING.RELEASE, so GOLD_STAGING no longer holds a
      complete release (a rollback can never publish a half-built candidate)
   3. GOLD candidates into GOLD_STAGING: snowflake/transform/gold/*.sql
-  4. Data quality checks (bbdp/dq/checks.yml) against SILVER and GOLD_STAGING
-  5. Publish, only if no ERROR check failed: verify every table is present, write
+  4. Data quality checks (bbdp/dq/checks.yml) against SILVER and GOLD_STAGING, then
+     legacy report parity against GOLD_STAGING (bbdp/parity.py; run by bbdp.pipelines)
+  5. Publish, only if every gate passed: verify every table is present, write
      DATA_FRESHNESS and RELEASE, grant read access, then ALTER SCHEMA ... SWAP WITH GOLD
      (one atomic switch), and verify GOLD.RELEASE names the new release
   6. The previous release is now in GOLD_STAGING; rollback_release swaps it back

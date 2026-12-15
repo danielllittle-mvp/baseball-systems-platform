@@ -9,7 +9,7 @@ How a legacy report, model input, or application moves from SQL Server to Snowfl
 | 1. Inventory | List legacy tables, views, procedures, and jobs; record owners, consumers, schedules, and dependencies | Every object has an owner and a target (migrate, rebuild, or retire) |
 | 2. Land | Add the table to `bbdp/catalog.py`; regenerate the bronze migration; extract and load daily | Reconciliation matches for 10 consecutive daily runs |
 | 3. Rebuild | Write the silver and gold SQL; add data quality checks and a fixture test | Tests pass in CI; no blocking checks fail on full data |
-| 4. Prove | Add a parity specification comparing the legacy report with its gold rebuild | Parity holds for 10 consecutive daily runs; the consumer's owner reviews the results |
+| 4. Prove | Add a parity specification comparing the legacy report with its gold rebuild; from then on it gates every release | Parity holds for 10 consecutive daily runs; the consumer's owner reviews the results |
 | 5. Cut over | Point the consumer at the gold table or the API; keep the legacy object running | Consumer owner signs off; rollback is a configuration change |
 | 6. Retire | Stop the legacy job; archive the object | One full reporting cycle (for example, a month-end) with no rollback |
 

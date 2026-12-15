@@ -37,6 +37,19 @@ Operating procedures for the scheduled pipelines.  Every run writes to `OPS.PIPE
 3. Source defect: confirm with the data owner, then either correct the source or, if the defect is accepted, document it in the check's description and adjust the threshold in a reviewed pull request.
 4. Transformation defect: fix the SQL, add a fixture case that reproduces it, and re-run the DAG for the same date.
 
+## Alert: report parity failed
+
+**Meaning:** the candidate passed data quality, but at least one legacy report disagrees with its rebuild.  The release was not published; consumers keep the current release.
+
+1. Find the mismatches:
+   ```sql
+   SELECT LEGACY_REPORT, GOLD_TABLE, METRIC, LEGACY_VALUE, SNOWFLAKE_VALUE
+   FROM OPS.PARITY_RESULTS WHERE RUN_ID = '<run>' AND STATUS = 'MISMATCH';
+   ```
+2. Compare the legacy view in SQL Server with the candidate table in `GOLD_STAGING` (still intact until the next build) to find the rows that differ.
+3. Transformation defect: fix the gold SQL, add a fixture case, and re-run the DAG for the same date.
+4. Deliberate difference (the migration corrects a legacy defect): add an entry to `ACCEPTED_DIFFERENCES` in `bbdp/parity.py` with the reason, approver, and date, through a reviewed pull request.  It will be recorded as `ACCEPTED` with its reason on every run.
+
 ## Alert: vendor feed late
 
 The sensor waited six hours and recorded `LATE` in `OPS.FEED_ARRIVALS`.  Silver continues to use the most recent accepted feed, so the identifier cross-reference is at most one day stale.

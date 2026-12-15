@@ -1,11 +1,11 @@
 """Pipeline entry points, used by the Airflow DAGs and from the command line.
 
-    python -m bbdp.pipelines legacy-migration            # SQL Server -> BRONZE -> SILVER -> GOLD
+    python -m bbdp.pipelines legacy-migration            # SQL Server -> BRONZE -> SILVER -> checked GOLD release
     python -m bbdp.pipelines legacy-migration --batch-id 20261214T230000   # re-run a batch
     python -m bbdp.pipelines vendor-register --feed-date 2026-12-14
     python -m bbdp.pipelines mlb-rosters --date 2026-12-14 [--team-id 108 --team-id 111]
     python -m bbdp.pipelines publish-rosters             # new GOLD release with today's CURRENT_ROSTERS
-    python -m bbdp.pipelines parity
+    python -m bbdp.pipelines parity                      # ad hoc: legacy reports vs the live GOLD release
     python -m bbdp.pipelines rollback-gold               # swap the previous GOLD release back in
 
 Each step is a function so Airflow can run, retry, and backfill them individually.
@@ -74,7 +74,12 @@ def step_reconcile(batch_id: str, triggered_by: str = "manual") -> None:
 
 
 def step_build_and_publish(batch_id: str, triggered_by: str = "manual") -> list[str]:
-    with snowflake(**TRANSFORMER) as conn, pipeline_run(conn, "build_silver_gold", batch_id, triggered_by) as run:
+    """Build SILVER and a GOLD candidate, gate it on data quality and legacy report parity, then publish it.
+
+    Everything from the candidate build to the swap runs in this one step (one Airflow task holding the
+    gold_release pool), so no other release can overwrite GOLD_STAGING between the checks and the publish.
+    """
+    with snowflake(**TRANSFORMER) as conn, pipeline_run(conn, "build_check_publish", batch_id, triggered_by) as run:
         with run.step("silver") as info:
             info["rows"] = transform.run_layer(conn, "silver", batch_id)
         with run.step("gold_staging") as info:
@@ -82,11 +87,29 @@ def step_build_and_publish(batch_id: str, triggered_by: str = "manual") -> list[
             info["rows"] = transform.run_layer(conn, "gold", batch_id, gold_schema="GOLD_STAGING")
         with run.step("data_quality") as info:
             _check_candidate(conn, run, batch_id, info)
+        with run.step("report_parity") as info, mssql() as ms:
+            _parity_gate(ms, conn, run.run_id, "GOLD_STAGING", info)
         with run.step("publish_release") as info:
             published = transform.publish_release(conn, batch_id)
             info["rows"] = len(published)
             info["message"] = f"release {batch_id}: {len(published)} tables"
     return published
+
+
+def _parity_gate(ms, conn, run_id: str, gold_schema: str, info: dict) -> None:
+    """Compare legacy reports with their rebuilds; any unapproved mismatch stops the release."""
+    results = parity.run_parity(ms, conn, run_id, gold_schema)
+    blocking = [r for r in results if r.blocks_publish]
+    accepted = [r for r in results if r.status == "ACCEPTED"]
+    info["rows"] = len(results)
+    info["message"] = f"{len(blocking)} mismatches, {len(accepted)} accepted differences"
+    for r in accepted:
+        alert(f"Parity: accepted difference in {r.spec.gold_table}.{r.metric}", r.note or "")
+    if blocking:
+        detail = "\n".join(
+            f"{r.spec.gold_table}.{r.metric}: legacy={r.legacy} snowflake={r.snowflake}" for r in blocking
+        )
+        raise ReconciliationFailed(f"Report parity failed; release not published, current GOLD kept.\n{detail}")
 
 
 def _check_candidate(conn, run, batch_id: str, info: dict) -> None:
@@ -137,21 +160,22 @@ def rollback_gold(triggered_by: str = "manual") -> str:
 
 
 def step_parity(triggered_by: str = "manual") -> None:
+    """Ad hoc parity check of the live GOLD release (the pipeline gates each candidate before publishing)."""
     with (
         mssql() as ms,
         snowflake(**TRANSFORMER) as conn,
         pipeline_run(conn, "report_parity", None, triggered_by) as run,
     ):
         with run.step("legacy_vs_gold") as info:
-            results = parity.run_parity(ms, conn, run.run_id)
-            bad = [r for r in results if r.status != "MATCH"]
+            results = parity.run_parity(ms, conn, run.run_id, "GOLD")
+            bad = [r for r in results if r.blocks_publish]
             info["rows"] = len(results)
             info["message"] = f"{len(bad)} mismatches"
         if bad:
             detail = "\n".join(
                 f"{r.spec.gold_table}.{r.metric}: legacy={r.legacy} snowflake={r.snowflake}" for r in bad
             )
-            raise ReconciliationFailed(f"Report parity failed; keep consumers on legacy reports.\n{detail}")
+            raise ReconciliationFailed(f"Report parity failed for the live release.\n{detail}")
 
 
 def legacy_migration(batch_id: str | None = None, triggered_by: str = "manual") -> str:
@@ -162,7 +186,6 @@ def legacy_migration(batch_id: str | None = None, triggered_by: str = "manual") 
     step_load_bronze(batch_id, triggered_by)
     step_reconcile(batch_id, triggered_by)
     step_build_and_publish(batch_id, triggered_by)
-    step_parity(triggered_by)
     return batch_id
 
 

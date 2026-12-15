@@ -122,3 +122,73 @@ def test_the_image_contains_everything_the_code_reads():
     source = "".join(p.read_text() for p in (REPO / "bbdp").rglob("*.py"))
     for top in re.findall(r'REPO_ROOT / "(\w+)"', source):
         assert top in copied, f"bbdp reads {top}/ but the Airflow image does not copy it"
+
+
+# Documentation review, item 1: image tags name exactly the code an image was built from.
+def _resolve_tag(repo: Path, tag: str | None = None) -> subprocess.CompletedProcess:
+    """Run lib.sh's resolve_tag in a copy of deploy/azure placed under `repo`."""
+    azure = repo / "deploy" / "azure"
+    azure.mkdir(parents=True, exist_ok=True)
+    shutil.copy(AZURE / "lib.sh", azure / "lib.sh")
+    env = {k: v for k, v in os.environ.items() if k != "TAG"} | ({"TAG": tag} if tag else {})
+    return subprocess.run(  # noqa: S603 - the repository's own script
+        ["bash", "-c", f'source "{azure}/lib.sh"; resolve_tag; echo "TAG=$TAG"'],
+        env=env, capture_output=True, text=True, timeout=30, check=False,
+    )  # fmt: skip
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)  # noqa: S603, S607
+
+
+@pytest.mark.skipif(shutil.which("bash") is None or shutil.which("git") is None, reason="needs bash and git")
+def test_image_tag_is_the_commit_of_a_clean_working_tree(tmp_path):
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "app.txt").write_text("v1\n")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init")
+    head = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], capture_output=True, text=True,  # noqa: S603, S607
+                          check=True).stdout.strip()  # fmt: skip
+    clean = _resolve_tag(tmp_path)
+    assert clean.returncode == 0, clean.stderr
+    assert clean.stdout.strip() == f"TAG={head[:12]}"  # always 12 characters, on every machine
+
+    (tmp_path / "app.txt").write_text("v2, not committed\n")
+    dirty = _resolve_tag(tmp_path)
+    assert dirty.returncode != 0
+    assert "uncommitted changes" in dirty.stderr
+
+    explicit = _resolve_tag(tmp_path, tag="v1-202612151200")  # an explicit tag is always honored
+    assert explicit.stdout.strip() == "TAG=v1-202612151200"
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_a_zip_installation_must_name_its_image_tag(tmp_path):
+    result = _resolve_tag(tmp_path)  # no .git directory, as in a ZIP archive
+    assert result.returncode != 0
+    assert "No git history" in result.stderr and "TAG=" in result.stderr
+    assert _resolve_tag(tmp_path, tag="v1-202612151200").returncode == 0
+
+
+def test_the_apps_step_deploys_only_images_in_the_registry():
+    step = (AZURE / "deploy.sh").read_text().split("step_apps()", 1)[1].split("\n}\n", 1)[0]
+    assert "az acr repository show-tags" in step and "Run the images step first" in step
+    assert step.index("show-tags") < step.index("apply_app baseball-api")
+
+
+def test_verify_reads_roles_where_the_api_returns_them():
+    """/api/config returns {"user": {"name", "roles"}}; the review found verify.sh reading a top-level "roles"."""
+    verify = (AZURE / "verify.sh").read_text()
+    check = re.search(r"python3 -c '(.+?)'\"", verify)
+    assert check, "the authenticated roles check was not found"
+    code = check.group(1).replace('\\"', '"')
+    body = '{"user": {"name": "Jane Analyst", "roles": ["viewer", "ops"]}, "release": "20261214T060000"}'
+    path = Path(os.environ.get("TMPDIR", "/tmp")) / "verify-config-body.json"
+    path.write_text(body)
+    try:
+        code = code.replace("$body", str(path))
+        assert subprocess.run(["python3", "-c", code], check=False).returncode == 0  # noqa: S603, S607
+        path.write_text('{"user": {"name": "Jane Analyst", "roles": []}}')
+        assert subprocess.run(["python3", "-c", code], check=False, capture_output=True).returncode != 0  # noqa: S603, S607
+    finally:
+        path.unlink(missing_ok=True)

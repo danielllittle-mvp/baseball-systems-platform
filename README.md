@@ -71,25 +71,29 @@ docs/                  Architecture, runbook, Snowflake operations, deployment, 
 
 ## Installation
 
-Requirements: Python 3.11 to 3.13 (3.12 recommended), Node.js 20 or 22, Docker with Compose v2, make, and a Snowflake account (a trial is sufficient).  The full procedure, with prerequisites, Snowflake key-pair setup, expected output, and troubleshooting, is in [docs/installation.md](docs/installation.md).
+Requirements: Python 3.11 to 3.13 (3.12 recommended), Node.js 20 or 22, Docker with Compose v2, make, and a Snowflake account (a trial is sufficient).  The full procedure, with installation from GitHub or a ZIP archive, prerequisites, Snowflake key-pair setup, expected output, and troubleshooting, is in [docs/installation.md](docs/installation.md).
 
 ```bash
-make doctor            # checks prerequisites for this platform (Python, build tools, Node, Docker, .env)
+make doctor            # checks prerequisites for this platform (Python, build tools, Node, Docker, ports, .env)
 make venv && source .venv/bin/activate
 make setup             # Python packages at the tested versions in constraints.txt; npm ci for the API and web app
 make data              # public data (about 46 MB), then validation of every seed file
 make test              # no credentials needed
 
 cp .env.example .env   # then set MSSQL_SA_PASSWORD and the Snowflake settings (docs/installation.md, steps 6 and 7)
-make platform-up       # SQL Server and Airflow (http://localhost:8081)
+make platform-up       # SQL Server and Airflow (http://localhost:8081), in the background
 make legacy            # legacy database, reporting views, and an all-or-nothing seed load
 make snowflake-account snowflake-migrate
-make vendor-feed pipeline   # first gold release: build, data quality and parity gates, atomic publish
-make app-up            # API and web app at http://localhost:8080
+make vendor-feed       # today's player identifier feed
+make rosters           # today's 40-man rosters for every club; the first release's checks expect them
+make pipeline          # first gold release: build, data quality and parity gates, atomic publish
+make app-up            # API and web app at http://localhost:8080, in the background
 make smoke             # PASS, FAIL, or SKIP for each layer
 ```
 
-The first five commands were verified from a clean clone on Python 3.11, 3.12, and 3.13 with Node.js 22, and CI runs the Python suite on all three versions.  The Airflow DAGs run the pipeline steps on a schedule; operating procedures are in [docs/runbook.md](docs/runbook.md).
+Load rosters before the first `make pipeline`: each release records its inputs, and the roster checks block a release that is missing a club's roster.  Without network access to the MLB Stats API, set `ROSTER_EXPECTED_TEAM_IDS=none` in `.env` to publish a release that deliberately carries no current rosters.  `make ps` shows the containers, `make platform-down` and `make app-down` stop them, and [docs/installation.md](docs/installation.md#starting-stopping-and-restarting-the-containers) explains what each command keeps.
+
+The first five commands were verified from a clean clone on Python 3.11, 3.12, and 3.13 with Node.js 22, and CI runs the Python suite on all three versions.  The Snowflake CI job needs three repository secrets, described in [docs/installation.md](docs/installation.md#continuous-integration-with-snowflake).  The Airflow DAGs run the pipeline steps on a schedule; operating procedures are in [docs/runbook.md](docs/runbook.md).
 
 ## Configuration
 

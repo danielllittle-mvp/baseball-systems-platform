@@ -1,4 +1,4 @@
-.PHONY: venv doctor setup data check-data smoke legacy snowflake-account snowflake-migrate pipeline vendor-feed rosters publish-rosters rollback-gold release-status restore-release test test-snowflake lint app-up platform-up
+.PHONY: venv doctor setup data check-data smoke legacy snowflake-account snowflake-migrate pipeline vendor-feed rosters publish-rosters rollback-gold release-status restore-release test test-snowflake lint app-up platform-up app-down platform-down app-restart platform-restart app-logs platform-logs ps
 
 # Run the Python targets inside the virtual environment (source .venv/bin/activate),
 # or override: make setup PYTHON=/path/to/python
@@ -84,8 +84,32 @@ lint:
 	cd app/api && npm run lint && npm run typecheck
 	cd app/web && npm run typecheck
 
+# Containers (docs/installation.md, "Starting, stopping and restarting the containers").
+# The up targets build, start in the background and wait until every container is running and
+# healthy; down removes the containers but keeps the SQL Server data volume.
 app-up:           ## API (Snowflake GOLD, settings from .env) + web at http://localhost:8080
-	docker compose --profile app up --build
+	docker compose --profile app up --build --detach --wait
 
 platform-up:      ## SQL Server + Airflow (http://localhost:8081)
-	docker compose --profile platform up --build
+	docker compose --profile platform up --build --detach --wait
+
+app-down:         ## Stop and remove the API and web containers
+	docker compose --profile app down
+
+platform-down:    ## Stop and remove SQL Server and Airflow (the SQL Server data volume is kept)
+	docker compose --profile platform down
+
+app-restart:      ## Restart the API and web containers (no rebuild; .env changes need app-up)
+	docker compose --profile app restart
+
+platform-restart: ## Restart SQL Server and Airflow (no rebuild; .env changes need platform-up)
+	docker compose --profile platform restart
+
+app-logs:         ## Follow the API and web logs (Ctrl+C stops following, not the containers)
+	docker compose --profile app logs --follow --tail 100
+
+platform-logs:    ## Follow the SQL Server and Airflow logs
+	docker compose --profile platform logs --follow --tail 100
+
+ps:               ## Status and health of every container
+	docker compose --profile platform --profile app ps

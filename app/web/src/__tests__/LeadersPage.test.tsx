@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { vi } from 'vitest';
 import { leagueRanks } from '../lib/leaders';
 import { LeadersPage } from '../pages/LeadersPage';
@@ -76,4 +76,36 @@ test('the rank and player columns stay in view while the table scrolls sideways'
   expect(rank).toHaveClass('sticky');
   expect(player).toHaveClass('sticky');
   expect(player!.style.left).toBe('2.5rem');
+});
+
+function Where() { return <span data-testid="url">{useLocation().pathname + useLocation().search}</span>; }
+
+test('two ticked leaders open the comparison on the same season and view; a third replaces the oldest', async () => {
+  render(
+    <MemoryRouter initialEntries={['/leaders?season=2025&side=batting&stat=ops']}>
+      <Routes>
+        <Route path="/leaders" element={<LeadersPage />} />
+        <Route path="/players/compare" element={<Where />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  const button = await screen.findByRole('button', { name: /Compare selected \(0\/2\)/ });
+  expect(button).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select Al Able to compare' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select Bo Baker to compare' }));
+  expect(screen.getByRole('checkbox', { name: 'Select Al Able to compare' })).toBeChecked();
+  const third = BATTING[2]!.playerName;
+  fireEvent.click(screen.getByRole('checkbox', { name: `Select ${third} to compare` }));
+  expect(screen.getByRole('checkbox', { name: 'Select Al Able to compare' })).not.toBeChecked(); // only two at a time
+  fireEvent.click(screen.getByRole('button', { name: /Compare selected \(2\/2\)/ }));
+  expect(await screen.findByTestId('url')).toHaveTextContent(
+    `/players/compare?a=bb01&b=${BATTING[2]!.playerId}&season=2025&view=batting`);
+});
+
+test('changing the statistic clears the players ticked for comparison', async () => {
+  open('?season=2025&side=batting&stat=ops');
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Al Able to compare' }));
+  expect(screen.getByRole('button', { name: /Compare selected \(1\/2\)/ })).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('combobox', { name: /Rank by/ }), { target: { value: 'hr' } });
+  expect(await screen.findByRole('button', { name: /Compare selected \(0\/2\)/ })).toBeDisabled();
 });

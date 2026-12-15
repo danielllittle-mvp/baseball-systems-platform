@@ -1,4 +1,5 @@
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { DataTable, type Column } from '../components/DataTable';
 import { Card, ErrorState, Loading, Select } from '../components/ui';
 import { WatchStar } from '../components/WatchStar';
@@ -51,6 +52,15 @@ export function LeadersPage() {
   const set = (patch: Record<string, string>) =>
     setParams({ season: String(season), side, stat, min: String(qualifier), view, ...patch });
 
+  // Players ticked for a side-by-side comparison: the last two picks, cleared when the board changes.
+  const navigate = useNavigate();
+  const [picked, setPicked] = useState<string[]>([]);
+  useEffect(() => setPicked([]), [season, side, stat]);
+  const pick = (playerId: string) =>
+    setPicked((cur) => (cur.includes(playerId) ? cur.filter((x) => x !== playerId) : [...cur, playerId].slice(-2)));
+  const compare = () => navigate(`/players/compare?a=${encodeURIComponent(picked[0]!)}&b=${encodeURIComponent(picked[1]!)}`
+    + `&season=${season}&view=${side}`);
+
   const leaders = useAsync(
     (s) => !season ? Promise.resolve(undefined)
       : side === 'pitching' ? api.pitchingLeaders(season, stat, qualifier, s) : api.battingLeaders(season, stat, qualifier, s),
@@ -73,6 +83,8 @@ export function LeadersPage() {
       { key: 'name', header: 'Player', value: (r) => r.playerName, stickyLeft: '2.5rem',
         render: (r) => (
           <span className="inline-flex items-center gap-1 whitespace-nowrap">
+            <input type="checkbox" aria-label={`Select ${r.playerName} to compare`} checked={picked.includes(r.playerId)}
+              onChange={() => pick(r.playerId)} className="mr-0.5" />
             <WatchStar playerId={r.playerId} playerName={r.playerName} />
             <Link className="text-field hover:underline" to={`/players/${r.playerId}`}>{r.playerName}</Link>
           </span>
@@ -117,7 +129,14 @@ export function LeadersPage() {
       </div>
       {leaders.error && <ErrorState error={leaders.error} onRetry={leaders.reload} />}
       {leaders.loading || !leaders.data ? <Loading /> : (
-        <Card title={`${season} ${leaders.data.label} leaders`}>
+        <Card title={`${season} ${leaders.data.label} leaders`}
+          actions={
+            <button type="button" disabled={picked.length !== 2} onClick={compare}
+              title={`Tick two players to compare their ${season} ${side} side by side`}
+              className="rounded bg-field px-3 py-1 text-xs font-medium text-white disabled:opacity-40">
+              Compare selected ({picked.length}/2)
+            </button>
+          }>
           <DataTable<LeaderRow> rows={leaders.data.rows} rowKey={(r) => r.playerId} dense={view === 'expanded'}
             columns={columns(leaders.data)}
             exportCsv={{

@@ -2,7 +2,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { DataTable } from '../components/DataTable';
 import { Card, ErrorState, Loading, Select } from '../components/ui';
 import { api, type LeaderRow } from '../lib/api';
-import { fixed, rate } from '../lib/format';
+import { fixed, int, rate } from '../lib/format';
 import { useAsync } from '../lib/hooks';
 
 const BATTING = [
@@ -63,7 +63,9 @@ export function LeadersPage() {
                 render: (r) => <Link className="text-field hover:underline" to={`/players/${r.playerId}`}>{r.playerName}</Link> },
               { key: 'team', header: 'Team', value: (r) => r.teams },
               { key: 'vol', header: side === 'pitching' ? 'IP' : 'PA', align: 'right',
-                value: (r) => Number(side === 'pitching' ? r.inningsPitched : r.plateAppearances) },
+                value: (r) => Number(side === 'pitching' ? r.inningsPitched : r.plateAppearances),
+                // Pitching: GOLD.INNINGS_PITCHED is already baseball notation (6.1 = 19 outs), which also sorts correctly.
+                render: (r) => (side === 'pitching' ? fixed(Number(r.inningsPitched), 1) : int(Number(r.plateAppearances))) },
               { key: 'value', header: leaders.data.label, value: (r) => r.value, render: (r) => format(r.value), align: 'right' },
             ]} />
         </Card>

@@ -43,15 +43,26 @@ const typeDefs = /* GraphQL */ `
   type PlayerIds { club: ID!, mlbam: Int, fangraphs: Int, bbref: String, retro: String, matchMethod: String! }
 
   type CareerBatting { seasons: Int!, games: Int!, hits: Int!, homeRuns: Int!, rbi: Int!, battingAvg: Float, sluggingPct: Float }
-  type CareerPitching { seasons: Int!, wins: Int!, losses: Int!, saves: Int!, inningsPitched: Float!, strikeouts: Int!, era: Float, whip: Float }
+  type CareerPitching {
+    seasons: Int!, wins: Int!, losses: Int!, saves: Int!,
+    "Outs recorded (exact); use for arithmetic."
+    ipOuts: Int!,
+    "Baseball notation for display: the digit after the point counts outs (6.1 = 19 outs)."
+    inningsPitched: Float!,
+    strikeouts: Int!, era: Float, whip: Float
+  }
 
   type BattingSeason {
     season: Int!, teams: String!, plateAppearances: Int!, hits: Int!, homeRuns: Int!, rbi: Int!,
     battingAvg: Float, onBasePct: Float, sluggingPct: Float, ops: Float
   }
   type PitchingSeason {
-    season: Int!, teams: String!, wins: Int!, losses: Int!, saves: Int!, inningsPitched: Float!, strikeouts: Int!,
-    era: Float, whip: Float, kPer9: Float
+    season: Int!, teams: String!, wins: Int!, losses: Int!, saves: Int!,
+    "Outs recorded (exact); use for arithmetic."
+    ipOuts: Int!,
+    "Baseball notation for display: the digit after the point counts outs (6.1 = 19 outs)."
+    inningsPitched: Float!,
+    strikeouts: Int!, era: Float, whip: Float, kPer9: Float
   }
 
   """Synthetic demonstration data on the 20-80 scouting scale."""

@@ -25,7 +25,8 @@ SELECT
     b.AB  AS AT_BATS, b.H AS HITS, b.HR AS HOME_RUNS, b.RBI, b.BB AS WALKS, b.SO AS STRIKEOUTS,
     ROUND(b.H / NULLIF(b.AB, 0), 3)      AS BATTING_AVG,
     p.W   AS PITCHING_WINS, p.L AS PITCHING_LOSSES, p.SV AS SAVES,
-    ROUND(p.IP_OUTS / 3.0, 1)            AS INNINGS_PITCHED,
+    p.IP_OUTS,
+    (FLOOR(p.IP_OUTS / 3) + MOD(p.IP_OUTS, 3) / 10)::NUMBER(7, 1) AS INNINGS_PITCHED,  -- baseball notation (19 outs = 6.1)
     ROUND(27.0 * p.ER / NULLIF(p.IP_OUTS, 0), 2) AS ERA,
     p.SO                                 AS PITCHING_STRIKEOUTS
 FROM primary_pos AS pp

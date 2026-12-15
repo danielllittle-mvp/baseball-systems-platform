@@ -147,6 +147,27 @@ def test_rate_stats_follow_definitions(conn):
     assert float(avg) == pytest.approx(round(hits / at_bats, 3))
 
 
+def test_innings_use_baseball_notation(conn):
+    # The digit after the point counts outs (19 outs = 6.1); rates come from IP_OUTS.
+    for table in ("PLAYER_SEASON_PITCHING", "PLAYER_CAREER_PITCHING", "TEAM_ROSTERS"):
+        wrong = scalar(
+            conn,
+            f"""SELECT COUNT(*) FROM GOLD_STAGING.{table}
+                WHERE IP_OUTS IS NOT NULL
+                  AND (INNINGS_PITCHED <> FLOOR(IP_OUTS / 3) + MOD(IP_OUTS, 3) / 10
+                       OR MOD(INNINGS_PITCHED * 10, 10) NOT IN (0, 1, 2))""",
+        )
+        assert wrong == 0, table
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT IP_OUTS, INNINGS_PITCHED, ERA, EARNED_RUNS FROM GOLD_STAGING.PLAYER_SEASON_PITCHING "
+        "WHERE MOD(IP_OUTS, 3) = 1 LIMIT 1"
+    )
+    outs, ip, era, er = cur.fetchone()
+    assert float(ip) == outs // 3 + 0.1
+    assert float(era) == pytest.approx(round(27 * er / outs, 2))
+
+
 def test_roster_has_one_primary_position(conn):
     dupes = scalar(
         conn,

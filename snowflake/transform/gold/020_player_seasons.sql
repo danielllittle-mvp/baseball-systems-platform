@@ -63,8 +63,10 @@ SELECT
     s.LAST_TEAM_ID,
     ts.FRANCHISE_ID                                          AS LAST_FRANCHISE_ID,
     s.W AS WINS, s.L AS LOSSES, s.G AS GAMES, s.GS AS GAMES_STARTED, s.SV AS SAVES,
-    s.IP_OUTS,
-    ROUND(s.IP_OUTS / 3.0, 1)                                AS INNINGS_PITCHED,
+    s.IP_OUTS,                                               -- exact; use for any arithmetic
+    -- Baseball notation: the digit after the point is outs, not tenths (19 outs = 6.1, not 6.3).
+    -- For display only; rates below are computed from IP_OUTS.
+    (FLOOR(s.IP_OUTS / 3) + MOD(s.IP_OUTS, 3) / 10)::NUMBER(7, 1) AS INNINGS_PITCHED,
     s.H AS HITS_ALLOWED, s.ER AS EARNED_RUNS, s.HR AS HOME_RUNS_ALLOWED,
     s.BB AS WALKS, s.SO AS STRIKEOUTS, s.BATTERS_FACED,
     ROUND(27.0 * s.ER / NULLIF(s.IP_OUTS, 0), 2)             AS ERA,
@@ -95,7 +97,9 @@ SELECT
     PLAYER_ID,
     MIN(SEASON) AS FIRST_SEASON, MAX(SEASON) AS LAST_SEASON, COUNT(*) AS SEASONS,
     SUM(WINS) AS WINS, SUM(LOSSES) AS LOSSES, SUM(GAMES) AS GAMES, SUM(GAMES_STARTED) AS GAMES_STARTED,
-    SUM(SAVES) AS SAVES, ROUND(SUM(IP_OUTS) / 3.0, 1) AS INNINGS_PITCHED, SUM(STRIKEOUTS) AS STRIKEOUTS,
+    SUM(SAVES) AS SAVES, SUM(IP_OUTS) AS IP_OUTS,
+    (FLOOR(SUM(IP_OUTS) / 3) + MOD(SUM(IP_OUTS), 3) / 10)::NUMBER(7, 1) AS INNINGS_PITCHED,  -- baseball notation
+    SUM(STRIKEOUTS) AS STRIKEOUTS,
     SUM(WALKS) AS WALKS,
     ROUND(27.0 * SUM(EARNED_RUNS) / NULLIF(SUM(IP_OUTS), 0), 2) AS ERA,
     ROUND(3.0 * (SUM(WALKS) + SUM(HITS_ALLOWED)) / NULLIF(SUM(IP_OUTS), 0), 2) AS WHIP

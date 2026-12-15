@@ -36,7 +36,8 @@ export interface CareerBatting {
 
 export interface CareerPitching {
   firstSeason: number; lastSeason: number; seasons: number; wins: number; losses: number; saves: number;
-  inningsPitched: number; strikeouts: number; era: number | null; whip: number | null;
+  /** Outs recorded (exact).  inningsPitched is baseball notation for display, e.g. 6.1 = 19 outs. */
+  ipOuts: number; inningsPitched: number; strikeouts: number; era: number | null; whip: number | null;
 }
 
 export interface ScoutingReport {
@@ -60,7 +61,7 @@ export interface BattingSeason {
 
 export interface PitchingSeason {
   season: number; teams: string; wins: number; losses: number; games: number; gamesStarted: number; saves: number;
-  inningsPitched: number; strikeouts: number; walks: number; era: number | null; whip: number | null;
+  ipOuts: number; inningsPitched: number; strikeouts: number; walks: number; era: number | null; whip: number | null;
   kPer9: number | null;
 }
 
@@ -81,7 +82,7 @@ export interface Franchise {
 export interface RosterPlayer {
   playerId: string; playerName: string; primaryPosition: string | null; games: number; gamesStarted: number;
   atBats: number | null; hits: number | null; homeRuns: number | null; rbi: number | null; battingAvg: number | null;
-  inningsPitched: number | null; era: number | null; pitchingStrikeouts: number | null; saves: number | null;
+  ipOuts: number | null; inningsPitched: number | null; era: number | null; pitchingStrikeouts: number | null; saves: number | null;
   bats: string | null; throws: string | null; mlbamId: number | null; futureValue: number | null;
 }
 

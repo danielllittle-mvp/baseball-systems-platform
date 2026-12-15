@@ -6,7 +6,7 @@ import { DataTable } from '../components/DataTable';
 import { PlayerIds } from '../components/PlayerLinks';
 import { Badge, Card, ErrorState, Loading, Stat } from '../components/ui';
 import { api, type BattingSeason, type PitchingSeason } from '../lib/api';
-import { date, fixed, height, int, rate } from '../lib/format';
+import { date, fixed, height, innings, int, rate } from '../lib/format';
 import { useAsync } from '../lib/hooks';
 
 export function PlayerPage() {
@@ -27,7 +27,7 @@ export function PlayerPage() {
     [state.data],
   );
   const pitchingPoints = useMemo<SeriesPoint[]>(
-    () => (state.data?.seasons.pitching ?? []).map((s) => ({ season: s.season, bar: s.strikeouts, line: s.era, volume: s.inningsPitched })),
+    () => (state.data?.seasons.pitching ?? []).map((s) => ({ season: s.season, bar: s.strikeouts, line: s.era, volume: s.ipOuts / 3 })),
     [state.data],
   );
 
@@ -64,12 +64,12 @@ export function PlayerPage() {
                 <Stat label="AVG / SLG" value={`${rate(career.batting.battingAvg)} / ${rate(career.batting.sluggingPct)}`} />
               </>
             )}
-            {career.pitching && career.pitching.inningsPitched > 0 && (
+            {career.pitching && career.pitching.ipOuts > 0 && (
               <>
                 <Stat label="W–L" value={`${career.pitching.wins}–${career.pitching.losses}`} />
                 <Stat label="ERA" value={fixed(career.pitching.era)} />
                 <Stat label="Strikeouts" value={int(career.pitching.strikeouts)} />
-                <Stat label="Innings" value={fixed(career.pitching.inningsPitched, 1)} />
+                <Stat label="Innings" value={innings(career.pitching.ipOuts)} />
               </>
             )}
           </div>
@@ -136,7 +136,7 @@ export function PlayerPage() {
                 { key: 'g', header: 'G', value: (r) => r.games, align: 'right' },
                 { key: 'gs', header: 'GS', value: (r) => r.gamesStarted, align: 'right' },
                 { key: 'sv', header: 'SV', value: (r) => r.saves, align: 'right' },
-                { key: 'ip', header: 'IP', value: (r) => r.inningsPitched, render: (r) => fixed(r.inningsPitched, 1), align: 'right' },
+                { key: 'ip', header: 'IP', value: (r) => r.ipOuts, render: (r) => innings(r.ipOuts), align: 'right' },
                 { key: 'so', header: 'SO', value: (r) => r.strikeouts, align: 'right' },
                 { key: 'bb', header: 'BB', value: (r) => r.walks, align: 'right' },
                 { key: 'era', header: 'ERA', value: (r) => r.era, render: (r) => fixed(r.era), align: 'right' },

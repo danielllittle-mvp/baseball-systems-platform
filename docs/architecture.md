@@ -69,6 +69,11 @@ The daily roster refresh publishes the same way: it clones the live release into
 
 The legacy SQL Server database is seeded from public data (`python -m bbdp.legacy load`).  The load is all or nothing: every file is checked for existence, columns, and valid values before any statement runs; each file is loaded into a temporary staging table and its row count verified; then all targets are truncated and reloaded from staging inside one explicit transaction with `XACT_ABORT ON`, with row counts verified before commit.  Any failure rolls back, and the legacy tables keep their previous contents.
 
+## Baseball conventions in gold
+
+* **Innings pitched.**  `IP_OUTS` (outs recorded) is the exact value and is used for every calculation: ERA is `27 × ER / IP_OUTS`, WHIP is `3 × (BB + H) / IP_OUTS`, and K/9 and BB/9 follow the same pattern.  `INNINGS_PITCHED` is the familiar display value in baseball notation, where the digit after the point counts outs rather than tenths (18 outs = 6.0, 19 = 6.1, 20 = 6.2, 21 = 7.0).  It sorts correctly but must not be summed or averaged; career totals are computed from summed outs.  The web app formats innings from outs.
+* **Rates** are computed from counting stats and rounded to three decimals (`.312`); career rates come from career totals, never from averaging season rates.
+
 ## Identifier reconciliation
 
 The same player appears under different ids at each provider.  `SILVER.PLAYER_ID_XREF` links the club's legacy id to MLBAM (MLB Stats API and Statcast), FanGraphs, Baseball-Reference, and Retrosheet through the vendor register:

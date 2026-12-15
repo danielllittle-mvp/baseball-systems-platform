@@ -2,7 +2,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DataTable } from '../components/DataTable';
 import { Badge, Card, ErrorState, Loading, Select, Stat } from '../components/ui';
 import { api, type RosterPlayer } from '../lib/api';
-import { fixed, int, rate, record, signed } from '../lib/format';
+import { fixed, innings, int, rate, record, signed } from '../lib/format';
 import { useAsync } from '../lib/hooks';
 
 export function TeamPage() {
@@ -85,7 +85,7 @@ export function TeamPage() {
             { key: 't', header: 'T', value: (p) => p.throws },
             { key: 'g', header: 'G', value: (p) => p.games, align: 'right' },
             { key: 'gs', header: 'GS', value: (p) => p.gamesStarted, align: 'right' },
-            { key: 'ip', header: 'IP', value: (p) => p.inningsPitched, render: (p) => fixed(p.inningsPitched, 1), align: 'right' },
+            { key: 'ip', header: 'IP', value: (p) => p.ipOuts, render: (p) => innings(p.ipOuts), align: 'right' },
             { key: 'era', header: 'ERA', value: (p) => p.era, render: (p) => fixed(p.era), align: 'right' },
             { key: 'so', header: 'SO', value: (p) => p.pitchingStrikeouts, align: 'right' },
             { key: 'sv', header: 'SV', value: (p) => p.saves, align: 'right' },

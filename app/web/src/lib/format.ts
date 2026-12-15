@@ -7,6 +7,13 @@ export const fixed = (v: number | null | undefined, digits = 2) =>
 
 export const int = (v: number | null | undefined) => (v === null || v === undefined ? '—' : v.toLocaleString());
 
+/**
+ * Innings pitched in baseball notation, from outs recorded: the digit after the point
+ * counts outs, not tenths (19 outs is 6.1, 20 outs is 6.2).  Arithmetic should use outs.
+ */
+export const innings = (outs: number | null | undefined) =>
+  outs === null || outs === undefined ? '—' : `${Math.floor(outs / 3).toLocaleString()}.${outs % 3}`;
+
 export const signed = (v: number) => (v > 0 ? `+${v}` : `${v}`);
 
 export const record = (w: number, l: number) => `${w}–${l}`;

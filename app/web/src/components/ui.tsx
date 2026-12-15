@@ -3,7 +3,9 @@ import type { ReactNode } from 'react';
 export function Card({ title, actions, children, className = '' }:
   { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-lg border border-slate-200 bg-white shadow-sm ${className}`}>
+    // min-w-0: in a grid or flex layout a card would otherwise grow to its widest content (a wide
+    // table), pushing the page sideways on a phone; with it, the table scrolls inside the card.
+    <section className={`min-w-0 rounded-lg border border-slate-200 bg-white shadow-sm ${className}`}>
       {(title || actions) && (
         <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
           <h2 className="text-sm font-semibold text-slate-800">{title}</h2>

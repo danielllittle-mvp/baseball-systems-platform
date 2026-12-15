@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { WatchStar } from '../components/WatchStar';
 import { DataTable } from '../components/DataTable';
 import { Card, ErrorState, Loading } from '../components/ui';
 import { api, type PlayerSummary } from '../lib/api';
@@ -49,7 +50,12 @@ export function PlayersPage() {
             rowKey={(r) => r.playerId}
             columns={[
               { key: 'name', header: 'Player', value: (r) => r.playerName,
-                render: (r) => <Link className="font-medium text-field hover:underline" to={`/players/${r.playerId}`}>{r.playerName}</Link> },
+                render: (r) => (
+                  <span className="inline-flex items-center gap-1">
+                    <WatchStar playerId={r.playerId} playerName={r.playerName} />
+                    <Link className="font-medium text-field hover:underline" to={`/players/${r.playerId}`}>{r.playerName}</Link>
+                  </span>
+                ) },
               { key: 'pos', header: 'Pos', value: (r) => r.primaryPosition },
               { key: 'bt', header: 'B/T', value: (r) => `${r.bats ?? '?'}/${r.throws ?? '?'}` },
               { key: 'debut', header: 'Debut', value: (r) => r.debutDate, render: (r) => date(r.debutDate) },

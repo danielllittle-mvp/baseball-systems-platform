@@ -27,3 +27,15 @@ The leaderboards show every statistic the leaderboard query already returned, in
 * Innings are shown in baseball notation (194.2 is 194 innings and 2 outs).
 
 Frontend only (`app/web/src/pages/LeadersPage.tsx`, `app/web/src/lib/leaders.ts`, and column emphasis and sticky columns in `DataTable`); no API or database change.  Tests: `app/web/src/__tests__/LeadersPage.test.tsx`.
+
+## BSP-104: Personal player watchlist
+
+Analysts keep a personal list of the players they are researching and return to them from a **Watchlist** item in the navigation, which shows how many players are on the list.
+
+* **Adding and removing.**  A star beside a player's name, on the player's page, in player search and on the leaderboards: ☆ adds the player, ★ removes them.  The buttons say what they do to screen readers ("Add … to watchlist") and report their state.  A player is on the list at most once; the list holds up to 50 players.
+* **The list.**  Each player links to their profile and shows team, position and the latest season with playing time: OPS for hitters, ERA for pitchers.  A player who is no longer in the published data is shown by id and can be removed.  Clearing the whole list asks for confirmation on the page.
+* **Comparing.**  Tick two players and choose "Compare selected" to open the BSP-101 comparison with both, or choose "Compare" beside one player and pick the other there.
+* **Browser-local, per user.**  The list is kept in the browser's local storage, under a key that carries the signed-in user's name, so two people sharing a browser profile keep separate lists.  The page says plainly that the list is saved in this browser only and is not shared with other devices or colleagues.  If the browser refuses storage, the list works for the visit and the page says so.
+* **Identifiers only.**  The stored value is a list of player ids, validated as the API validates them; names, statistics and scouting information are never stored.  The list page reads its players in one GraphQL request that asks only for the fields it shows, so it never reads a scouting report.
+
+A production version could keep lists in a database, share them across a research group, and add analyst notes; this PoC needs no new service.  Code: `app/web/src/lib/watchlist.ts`, `app/web/src/components/WatchStar.tsx`, `app/web/src/pages/WatchlistPage.tsx`.  Tests: `app/web/src/__tests__/watchlist.test.tsx`.

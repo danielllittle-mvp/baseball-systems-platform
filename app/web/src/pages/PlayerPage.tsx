@@ -5,6 +5,7 @@ import { ScoutingGrades } from '../charts/ScoutingGrades';
 import { DataTable } from '../components/DataTable';
 import { PerformanceChanges } from '../components/PerformanceChanges';
 import { PlayerIds } from '../components/PlayerLinks';
+import { WatchStar } from '../components/WatchStar';
 import { Badge, Card, ErrorState, Loading, Stat } from '../components/ui';
 import { api, type BattingSeason, type PitchingSeason } from '../lib/api';
 import { date, fixed, height, innings, int, rate } from '../lib/format';
@@ -41,7 +42,10 @@ export function PlayerPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">{p.playerName}</h1>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold text-slate-900">
+            {p.playerName}
+            <WatchStar playerId={p.playerId} playerName={p.playerName} className="text-xl" />
+          </h1>
           <p className="text-sm text-slate-600">
             {p.primaryPosition ?? '—'} · Bats {p.bats ?? '?'} / Throws {p.throws ?? '?'} · {height(p.heightIn)}, {p.weightLb ?? '—'} lb ·
             Born {date(p.birthDate)}{p.birthCity ? `, ${p.birthCity}` : ''}{p.birthCountry ? `, ${p.birthCountry}` : ''}

@@ -15,6 +15,7 @@ import { PlayerPage } from './pages/PlayerPage';
 import { PlayersPage } from './pages/PlayersPage';
 import { StandingsPage } from './pages/StandingsPage';
 import { TeamPage } from './pages/TeamPage';
+import { WatchlistPage } from './pages/WatchlistPage';
 
 const router = createBrowserRouter([
   {
@@ -24,6 +25,7 @@ const router = createBrowserRouter([
       { path: '/players', element: <PlayersPage /> },
       { path: '/players/compare', element: <ComparePage /> },
       { path: '/players/:playerId', element: <PlayerPage /> },
+      { path: '/watchlist', element: <WatchlistPage /> },
       { path: '/standings', element: <StandingsPage /> },
       { path: '/franchises', element: <ClubsPage /> },
       { path: '/franchises/:franchiseId', element: <FranchisePage /> },

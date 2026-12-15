@@ -1,6 +1,7 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { DataTable, type Column } from '../components/DataTable';
 import { Card, ErrorState, Loading, Select } from '../components/ui';
+import { WatchStar } from '../components/WatchStar';
 import { api, type LeaderRow } from '../lib/api';
 import { fixed, int, rate } from '../lib/format';
 import { useAsync } from '../lib/hooks';
@@ -68,7 +69,12 @@ export function LeadersPage() {
       // League rank by the chosen statistic: sorting the table does not change it.
       { key: 'rank', header: '#', title: `League rank by ${data.label}`, value: (r) => ranks.get(r.playerId), align: 'right', stickyLeft: '0', width: '2.5rem' },
       { key: 'name', header: 'Player', value: (r) => r.playerName, stickyLeft: '2.5rem',
-        render: (r) => <Link className="whitespace-nowrap text-field hover:underline" to={`/players/${r.playerId}`}>{r.playerName}</Link> },
+        render: (r) => (
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+            <WatchStar playerId={r.playerId} playerName={r.playerName} />
+            <Link className="text-field hover:underline" to={`/players/${r.playerId}`}>{r.playerName}</Link>
+          </span>
+        ) },
       { key: 'team', header: 'Team', value: (r) => r.teams },
       { key: 'vol', header: side === 'pitching' ? 'IP' : 'PA', align: 'right',
         title: side === 'pitching' ? 'Innings pitched; .1 and .2 are outs' : 'Plate appearances',

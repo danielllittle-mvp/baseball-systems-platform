@@ -1,6 +1,7 @@
-# Local environment.  Two profiles:
-#   docker compose --profile app up --build        API (reads Snowflake GOLD) + web
-#   docker compose --profile platform up --build   SQL Server (legacy source) + Airflow for the pipelines
+# Local environment.  Two profiles, usually run through make (docs/installation.md):
+#   make app-up        (docker compose --profile app up)        API (reads Snowflake GOLD) + web
+#   make platform-up   (docker compose --profile platform up)   SQL Server (legacy source) + Airflow
+# and app-down / platform-down, app-restart / platform-restart, app-logs / platform-logs, ps.
 # Secrets come from .env (copy .env.example); nothing secret is committed.
 # Every published port is bound to 127.0.0.1, so nothing is reachable from other machines.
 # To expose a service deliberately, change its binding and put authentication in front of it.

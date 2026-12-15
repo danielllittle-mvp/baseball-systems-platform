@@ -51,6 +51,7 @@ flowchart LR
 * The Azure CLI 2.60 or later with the `containerapp` extension (`az extension add -n containerapp --upgrade`), signed in with `az login` as a user who can create resources and role assignments in the subscription (Owner, or Contributor plus User Access Administrator), and register applications in Entra ID.  Granting tenant-wide admin consent needs an administrator (step 6).
 * Python 3 and `curl` on the machine running the scripts.
 * The Snowflake setup in [snowflake-operations.md](snowflake-operations.md) completed: the API service user `BASEBALL_APP_SVC` with its key pair, granted `BASEBALL_APP_READER` and `BASEBALL_SCOUTING_READER`; for Airflow, a pipeline service user with the engineer role.
+* A clone of the repository with no uncommitted changes, or an explicit image tag (see [Image tags](#image-tags)).
 * `cp deploy/azure/config.example.env deploy/azure/config.env` and fill it in.  `config.env` and the state file the scripts write (`.state.env`, which records ids and host names for later steps) are git-ignored.
 
 ## Deploy
@@ -62,14 +63,29 @@ Run from `deploy/azure/`.  `./deploy.sh all` runs these steps in order; each can
 | `infra` | Resource group, workspace, network with NAT gateway, registry, identity, Key Vault, storage account |
 | `roles` | `AcrPull` and `Key Vault Secrets User` for the apps' identity on exactly the registry and the vault; `Key Vault Secrets Officer` for you, to write secrets.  Assignments take a few minutes to apply. |
 | `secrets` | The API's Snowflake private key into Key Vault |
-| `images` | Builds the API, web and (if enabled) Airflow images in the registry, tagged with the commit |
+| `images` | Builds the API, web and (if enabled) Airflow images in the registry, tagged as described in [Image tags](#image-tags) |
 | `environment` | The Container Apps environment in the subnet, with workload profiles, logging to the workspace |
 | `entra` | The two app registrations (below) |
-| `apps` | `baseball-api`, then `baseball-web`, from `templates/api.yaml` and `templates/web.yaml` |
+| `apps` | `baseball-api`, then `baseball-web`, from `templates/api.yaml` and `templates/web.yaml`, after checking that both images exist in the registry at the tag being deployed |
 | `auth` | Sign-in on the web app, the token store, and the login scope (below) |
 | `access` | Optional IP restrictions on the web app (`WEB_ALLOWED_CIDRS`) |
 | `monitoring` | The action group and alert rules (below) |
 | `airflow` | Only with `DEPLOY_AIRFLOW=true` (below) |
+
+### Image tags
+
+Every image is tagged with the version of the code it was built from, never `latest`, so each revision names exactly what it runs and a rollback can return to it.  The scripts choose the tag as follows:
+
+| Situation | Tag | What to do |
+|---|---|---|
+| A clone with no uncommitted changes | The 12-character commit hash, for example `3fa9c1d2e4b7` | Nothing; this is the normal case |
+| A clone with uncommitted changes to tracked files | None: the scripts stop | Commit or stash the changes.  `az acr build` uploads the working tree as it is, so the image would contain changes that the commit named by its tag does not. |
+| A ZIP installation (no git history) | None: the scripts stop | Set the tag yourself, and record what it refers to: `TAG=v1-202612151200 ./deploy.sh all` |
+| Deploying or redeploying an image already in the registry | The tag you give | `TAG=<tag> ./deploy.sh apps` |
+
+The tag used by the last `apps` step is recorded in `.state.env` as `DEPLOYED_TAG`; `verify.sh` checks that both apps run it, and `rollback.sh` updates it.  The `apps` step stops before changing anything if the registry has no API or web image at the tag, which happens when `apps` is run alone after a new commit; run `./deploy.sh images apps` instead.  Untracked files do not block the scripts, but they are uploaded with the build context unless a `.dockerignore` excludes them, so keep the working tree free of stray files.
+
+### Network access to Snowflake
 
 After `infra`, allow the egress IP (printed in `.state.env` as `EGRESS_IP`) in Snowflake:
 
@@ -164,15 +180,33 @@ The legacy SQL Server must be reachable from the subnet: through a site-to-site 
 ./verify.sh
 ```
 
-checks that both apps are provisioned and running the deployed tag, that their latest revisions are healthy, that the API's ingress is internal, that the web app proxies to `http://baseball-api`, that sign-in is required, and that an unauthenticated request to `https://<web-fqdn>/api/config` is redirected to sign-in (302 or 401) rather than reaching the API.
+checks that both apps are provisioned and running the deployed tag, that their latest revisions are healthy, that the API's ingress is internal, that the web app proxies to `http://baseball-api`, that sign-in is required, and that an unauthenticated request to `https://<web-fqdn>/api/config` is redirected to sign-in (302 or 401) rather than reaching the API.  A complete deployment reports:
+
+```
+PASS  baseball-api provisioned and running
+PASS  baseball-api runs image tag 3fa9c1d2e4b7
+PASS  baseball-api latest revision is healthy
+PASS  baseball-web provisioned and running
+PASS  baseball-web runs image tag 3fa9c1d2e4b7
+PASS  baseball-web latest revision is healthy
+PASS  API ingress is internal only
+PASS  web app sends API calls to the API app
+PASS  sign-in is required on the web app
+PASS  unauthenticated /api/config is redirected to sign-in (HTTP 302)
+SKIP  authenticated request (set SESSION_COOKIE; see docs/deploy-azure.md)
+
+All checks passed.
+```
+
+The script exits with an error if any check fails, so it can gate a release pipeline.  A revision can take a few minutes to report `Healthy` after a deployment; rerun the script before investigating.
 
 Then verify the whole authenticated path, browser to API through the public host name:
 
 1. Open `https://<web-fqdn>` and sign in.  The application loads, and your name appears in the header.
 2. Open `https://<web-fqdn>/.auth/me`.  The response includes an `access_token` (the token store is working).
 3. Copy the `AppServiceAuthSession` cookie from the browser's developer tools and run
-   `SESSION_COOKIE='AppServiceAuthSession=<value>' ./verify.sh`.  It requests `/api/config` through the public host name with that session and checks for HTTP 200, your user and roles in the body (the API verified the forwarded token and read its roles), and an `X-Gold-Release` header naming the live release (the API reached Snowflake).
-4. As a user without the `ops` role, `https://<web-fqdn>/api/ops` returns 403; with it, 200.
+   `SESSION_COOKIE='AppServiceAuthSession=<value>' ./verify.sh`.  It requests `/api/config` through the public host name with that session and checks for HTTP 200, your name and roles in the body's `user` object (the API verified the forwarded token and read its roles), and an `X-Gold-Release` header naming the live release (the API reached Snowflake).  The line after the checks shows what the API saw, for example `user: Jane Analyst | roles: viewer, ops | release: 20261214T060000`.
+4. As a user without the `ops` role, `https://<web-fqdn>/api/ops/summary` returns 403; with it, 200 and the pipeline summary.
 
 ## Roll back
 
@@ -185,6 +219,21 @@ The application and the data are rolled back separately.
 | The data (a GOLD release) | `python -m bbdp.pipelines rollback-gold`, or `restore-release` for an older release ([runbook.md](runbook.md#recovery-operations)) |
 
 Images are tagged with the commit hash and never `latest`, so every revision names exactly the code it runs.  Keep at least the previous release's images in the registry.
+
+## Troubleshooting
+
+| Symptom | Likely cause and fix |
+|---|---|
+| `No git history ... Set the image tag explicitly` | A ZIP installation.  Set `TAG` (see [Image tags](#image-tags)). |
+| `The working tree has uncommitted changes` | Commit or stash them, then rerun.  Deploying uncommitted code under a commit's tag is refused deliberately. |
+| `Image baseball-ops-api:<tag> is not in <registry>` | The `apps` step was run for a tag that was never built.  Run `./deploy.sh images apps`, or give the tag of an existing image (`az acr repository show-tags -n <registry> --repository baseball-ops-api -o table`). |
+| `FAIL  ... runs image tag` | The apps run a different tag from the one recorded, usually after a manual `az containerapp update` or revision activation.  Redeploy with `TAG=<tag> ./deploy.sh apps`, or `./rollback.sh <tag>`. |
+| `FAIL  ... latest revision is healthy` | The container fails its probes.  Read its logs: `az containerapp logs show -g <rg> -n baseball-api --tail 100`.  The usual causes are a Snowflake key or network policy problem (the API logs the Snowflake error) or a missing Key Vault permission shortly after the `roles` step, which takes a few minutes to apply. |
+| `FAIL  unauthenticated /api/config is redirected to sign-in (HTTP 200)` | Sign-in is not enforced.  Rerun the `auth` step and check `az containerapp auth show -g <rg> -n baseball-web`. |
+| Sign-in loops, or shows `AADSTS50011` (redirect URI mismatch) | The web registration's redirect URI does not match the app's host name.  Rerun the `auth` step, which sets it from `WEB_FQDN`. |
+| `/api/config` returns 401 after sign-in | The session holds no access token for the API: admin consent has not been granted (see [Sign-in and roles](#sign-in-and-roles-microsoft-entra-id)), or the login scope is missing.  Grant consent and rerun the `auth` step; then sign out and in again. |
+| `/api/config` returns 403 | The user has no `viewer` role assignment on the API's enterprise application. |
+| The API logs `IP ... is not allowed to access Snowflake` | The Snowflake network policy does not include `EGRESS_IP` from `.state.env`. |
 
 ## Remove the environment
 

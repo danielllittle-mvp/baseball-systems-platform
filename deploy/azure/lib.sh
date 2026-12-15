@@ -14,11 +14,31 @@ load_config() {
   # shellcheck disable=SC1090
   [[ -f "$STATE_FILE" ]] && source "$STATE_FILE"
   set +a
-  TAG="${TAG:-$(git -C "$REPO" rev-parse --short HEAD)}"
-  export TAG
+  resolve_tag
   if [[ "${DRY_RUN:-0}" != 1 ]]; then
     az account set --subscription "$SUBSCRIPTION_ID"
   fi
+}
+
+# The image tag names exactly the code an image was built from (docs/deploy-azure.md, "Image tags").
+# Default: the 12-character commit hash, and only from a clean working tree, because `az acr build`
+# uploads the working tree as it is, so uncommitted changes would be deployed under a commit that
+# does not contain them.  Without git history (an installation from a ZIP archive), or to deploy
+# an image already in the registry, set TAG explicitly.
+resolve_tag() {
+  if [[ -n "${TAG:-}" ]]; then export TAG; return; fi
+  if ! git -C "$REPO" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    echo "No git history in $REPO (installed from a ZIP archive?).  Set the image tag explicitly," >&2
+    echo "for example: TAG=v1-\$(date +%Y%m%d%H%M) ./deploy.sh all" >&2
+    exit 1
+  fi
+  if [[ -n "$(git -C "$REPO" status --porcelain --untracked-files=no)" ]]; then
+    echo "The working tree has uncommitted changes, so the images would not match commit" >&2
+    echo "$(git -C "$REPO" rev-parse --short=12 HEAD).  Commit or stash them, or set TAG explicitly." >&2
+    exit 1
+  fi
+  TAG="$(git -C "$REPO" rev-parse --short=12 HEAD)"
+  export TAG
 }
 
 # Record a value for later steps (and for verify.sh, rollback.sh and destroy.sh).

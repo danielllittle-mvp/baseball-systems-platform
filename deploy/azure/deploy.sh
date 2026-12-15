@@ -86,6 +86,13 @@ step_environment() {
 step_apps() {
   log "API, then web (nginx resolves the API's name when it starts)"
   [[ -n "${API_APP_ID:-}" ]] || { echo "Run the entra step first (the API needs its client id)" >&2; exit 1; }
+  # Deploy only images that exist: a tag with no image would leave the apps unable to start.
+  if [[ "${DRY_RUN:-0}" != 1 ]]; then
+    for repo in baseball-ops-api baseball-ops-web; do
+      az acr repository show-tags -n "$ACR_NAME" --repository "$repo" -o tsv | grep -qx "$TAG" \
+        || { echo "Image $repo:$TAG is not in $ACR_NAME.  Run the images step first (TAG=$TAG ./deploy.sh images)." >&2; exit 1; }
+    done
+  fi
   apply_app baseball-api api.yaml
   apply_app baseball-web web.yaml
   save_state WEB_FQDN "$(capture az containerapp show -g "$RG" -n baseball-web --query properties.configuration.ingress.fqdn -o tsv)"

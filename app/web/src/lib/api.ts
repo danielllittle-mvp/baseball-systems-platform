@@ -198,7 +198,12 @@ async function graphqlPartial<T>(query: string, variables: Record<string, unknow
   const body = await res.json().catch(() => ({}));
   const errors = (body.errors ?? []) as { message?: string; path?: (string | number)[] }[];
   if (!res.ok || !body.data) throw new ApiError(res.status, errors[0]?.message ?? body.error ?? res.statusText);
-  return { data: body.data as T, failed: new Set(errors.map((e) => String(e.path?.[0] ?? ''))) };
+  // An error without a path cannot be traced to one field; report every empty field as failed
+  // rather than mistake a failure for an absent value.
+  const failed = new Set(errors.map((e) => String(e.path?.[0] ?? '')));
+  if (failed.has('')) for (const [key, value] of Object.entries(body.data)) if (value === null) failed.add(key);
+  failed.delete('');
+  return { data: body.data as T, failed };
 }
 
 export interface FranchiseSummary {

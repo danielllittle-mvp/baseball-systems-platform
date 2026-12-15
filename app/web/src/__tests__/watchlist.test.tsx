@@ -147,6 +147,20 @@ test('a player who cannot be loaded is marked, and the rest of the list is still
   expect(screen.queryByText(/Could not load data/)).toBeNull();
 });
 
+test('a failure the API cannot attribute to a player is never shown as "no longer published"', async () => {
+  localStorage.setItem(storageKey(user), '["alpha01","bravo01"]');
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    if (url === '/api/config') return json({ homeFranchiseId: null, assistantEnabled: false, release: 'R1', user: { name: user, roles: ['viewer'] } });
+    if (url === '/api/graphql') return json({ data: { p0: PLAYERS.alpha01, p1: null }, errors: [{ message: 'Unexpected error.' }] });
+    return json([]);
+  }));
+  app();
+  expect(await screen.findByRole('link', { name: 'Al Alpha' })).toBeInTheDocument();
+  expect(screen.getByText(/bravo01 \(could not be loaded\)/)).toBeInTheDocument();
+  expect(screen.queryByText(/no longer in the published data/)).toBeNull();
+});
+
 test('when the browser refuses storage the list still works for the visit and says so', async () => {
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
   app('/stars');

@@ -66,3 +66,26 @@ test('batched seasons reach the right players; a missing player and a player wit
   assert.equal(p2, null);
   assert.deepEqual(p3, p0); // the same player twice is loaded once and returned twice
 });
+
+test('a failed field is reported with its path, masked, so the client can keep the rest (product review)', async () => {
+  const source: DataSource = {
+    name: 'seasons-down',
+    async query<T = Row>(sql: string, binds: (string | number)[] = []): Promise<T[]> {
+      if (/FROM GOLD\.DIM_PLAYER WHERE PLAYER_ID IN/.test(sql)) return binds.map((id) => ({ playerId: id, playerName: `Player ${id}` })) as T[];
+      if (/PLAYER_SEASON_BATTING/.test(sql)) throw new Error('statement timed out: internal detail');
+      return [] as T[];
+    },
+    async close() {},
+  };
+  const app = createApp({ db: source, cache: createCache({ ttlMs: 0 }), logger: {},
+    auth: { config: { mode: 'none', roleClaim: 'roles', roleMap: {} } } });
+  const res = await request(app).post('/api/graphql').send(watchlistQuery(['player01', 'player02'])).expect(200);
+  const errors = res.body.errors as { message: string; path?: (string | number)[] }[];
+  assert.ok(errors.length > 0);
+  for (const e of errors) {
+    assert.equal(e.message, 'Unexpected error.');                  // the cause stays masked
+    assert.deepEqual(e.path?.slice(1), ['battingSeasons']);        // but the failed field is named
+    assert.match(String(e.path?.[0]), /^p[01]$/);
+  }
+  assert.doesNotMatch(JSON.stringify(res.body), /internal detail/);
+});

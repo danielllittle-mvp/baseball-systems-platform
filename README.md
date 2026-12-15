@@ -50,7 +50,7 @@ flowchart LR
   MS -. parity gate .- GS
 ```
 
-Detail: [docs/architecture.md](docs/architecture.md).  Also: [installation](docs/installation.md), [testing](docs/testing.md), [migration playbook](docs/migration-playbook.md), [runbook](docs/runbook.md), [Snowflake operations](docs/snowflake-operations.md), [Azure deployment](docs/deploy-azure.md), [AI-assisted development](docs/ai-assisted-development.md), and [design decisions](docs/decisions).
+Detail: [docs/architecture.md](docs/architecture.md).  Also: [installation](docs/installation.md), [application features](docs/features.md), [testing](docs/testing.md), [migration playbook](docs/migration-playbook.md), [runbook](docs/runbook.md), [Snowflake operations](docs/snowflake-operations.md), [Azure deployment](docs/deploy-azure.md), [AI-assisted development](docs/ai-assisted-development.md), and [design decisions](docs/decisions).
 
 ## Repository layout
 

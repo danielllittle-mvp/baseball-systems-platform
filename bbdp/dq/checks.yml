@@ -163,6 +163,26 @@ checks:
         SELECT SEASON, TEAM_ID, PLAYER_ID FROM {{gold}}.TEAM_ROSTERS
         GROUP BY SEASON, TEAM_ID, PLAYER_ID HAVING COUNT(*) > 1)
 
+  - name: gold_changes_one_row_per_player_season
+    layer: GOLD
+    table: GOLD.PLAYER_BATTING_CHANGES
+    severity: ERROR
+    description: The performance movers tables hold one row per player and season, for batting and for pitching.
+    sql: |
+      SELECT (SELECT COUNT(*) FROM (SELECT PLAYER_ID, SEASON FROM {{gold}}.PLAYER_BATTING_CHANGES
+                                    GROUP BY PLAYER_ID, SEASON HAVING COUNT(*) > 1))
+           + (SELECT COUNT(*) FROM (SELECT PLAYER_ID, SEASON FROM {{gold}}.PLAYER_PITCHING_CHANGES
+                                    GROUP BY PLAYER_ID, SEASON HAVING COUNT(*) > 1))
+
+  - name: gold_changes_consecutive_seasons
+    layer: GOLD
+    table: GOLD.PLAYER_BATTING_CHANGES
+    severity: ERROR
+    description: A season-over-season change compares a season with the one immediately before it, never across a gap year.
+    sql: |
+      SELECT (SELECT COUNT(*) FROM {{gold}}.PLAYER_BATTING_CHANGES WHERE PREV_SEASON <> SEASON - 1)
+           + (SELECT COUNT(*) FROM {{gold}}.PLAYER_PITCHING_CHANGES WHERE PREV_SEASON <> SEASON - 1)
+
   - name: gold_rosters_pitching_participation
     layer: GOLD
     table: GOLD.TEAM_ROSTERS

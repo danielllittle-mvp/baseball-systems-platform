@@ -35,6 +35,39 @@ export const PITCHING_STATS = {
 export type BattingStat = keyof typeof BATTING_STATS;
 export type PitchingStat = keyof typeof PITCHING_STATS;
 
+/**
+ * Performance movers: season-over-season change in a metric (GOLD.PLAYER_*_CHANGES).  "better"
+ * says which way is an improvement: higher OPS is better, lower ERA is.
+ */
+interface MoverSpec { column: string; better: 'higher' | 'lower'; label: string }
+
+export const BATTING_MOVER_STATS = {
+  ops: { column: 'OPS', better: 'higher', label: 'OPS' },
+  obp: { column: 'ON_BASE_PCT', better: 'higher', label: 'On-base percentage' },
+  slg: { column: 'SLUGGING_PCT', better: 'higher', label: 'Slugging percentage' },
+  avg: { column: 'BATTING_AVG', better: 'higher', label: 'Batting average' },
+} as const satisfies Record<string, MoverSpec>;
+
+export const PITCHING_MOVER_STATS = {
+  era: { column: 'ERA', better: 'lower', label: 'ERA' },
+  whip: { column: 'WHIP', better: 'lower', label: 'WHIP' },
+  k9: { column: 'K_PER_9', better: 'higher', label: 'Strikeouts per 9' },
+} as const satisfies Record<string, MoverSpec>;
+
+export type MoverDirection = 'improving' | 'declining';
+export interface BattingMoverParams {
+  season: number; stat: keyof typeof BATTING_MOVER_STATS; direction: MoverDirection; minPa: number; limit: number;
+}
+export interface PitchingMoverParams {
+  season: number; stat: keyof typeof PITCHING_MOVER_STATS; direction: MoverDirection; minIp: number; limit: number;
+}
+
+/** The filter and order for movers in one direction: an improving list holds only players who improved. */
+function moverOrder(spec: MoverSpec, direction: MoverDirection): { filter: string; order: 'ASC' | 'DESC' } {
+  const increasing = (spec.better === 'higher') === (direction === 'improving');
+  return increasing ? { filter: '> 0', order: 'DESC' } : { filter: '< 0', order: 'ASC' };
+}
+
 export interface BattingLeaderParams { season: number; stat: BattingStat; minPa: number; limit: number }
 export interface PitchingLeaderParams { season: number; stat: PitchingStat; minIp: number; limit: number }
 
@@ -199,6 +232,44 @@ export function createRepository(
            ORDER BY b.${s.column} ${s.order}, d.PLAYER_NAME
            LIMIT ${limit}`,
           [season, s.rate ? minPa : 0],
+        ),
+      );
+    },
+
+    /** Batters whose metric changed most from the previous season, with the minimum PA in both seasons. */
+    battingMovers({ season, stat, direction, minPa, limit }: BattingMoverParams) {
+      const s = BATTING_MOVER_STATS[stat];
+      const { filter, order } = moverOrder(s, direction);
+      return cached(`movers:bat:${season}:${stat}:${direction}:${minPa}:${limit}`, () =>
+        db.query(
+          `SELECT c.PLAYER_ID, d.PLAYER_NAME, c.TEAMS, c.PREV_TEAMS, c.PREV_SEASON,
+                  c.PLATE_APPEARANCES, c.PREV_PLATE_APPEARANCES,
+                  c.PREV_${s.column} AS PREVIOUS, c.${s.column} AS CURRENT, c.${s.column}_CHANGE AS CHANGE
+           FROM GOLD.PLAYER_BATTING_CHANGES c JOIN GOLD.DIM_PLAYER d ON d.PLAYER_ID = c.PLAYER_ID
+           WHERE c.SEASON = ? AND c.PLATE_APPEARANCES >= ? AND c.PREV_PLATE_APPEARANCES >= ?
+             AND c.${s.column}_CHANGE ${filter}
+           ORDER BY c.${s.column}_CHANGE ${order}, d.PLAYER_NAME
+           LIMIT ${limit}`,
+          [season, minPa, minPa],
+        ),
+      );
+    },
+
+    /** Pitchers whose metric changed most from the previous season, with the minimum innings in both seasons. */
+    pitchingMovers({ season, stat, direction, minIp, limit }: PitchingMoverParams) {
+      const s = PITCHING_MOVER_STATS[stat];
+      const { filter, order } = moverOrder(s, direction);
+      return cached(`movers:pit:${season}:${stat}:${direction}:${minIp}:${limit}`, () =>
+        db.query(
+          `SELECT c.PLAYER_ID, d.PLAYER_NAME, c.TEAMS, c.PREV_TEAMS, c.PREV_SEASON,
+                  c.INNINGS_PITCHED, c.PREV_INNINGS_PITCHED,
+                  c.PREV_${s.column} AS PREVIOUS, c.${s.column} AS CURRENT, c.${s.column}_CHANGE AS CHANGE
+           FROM GOLD.PLAYER_PITCHING_CHANGES c JOIN GOLD.DIM_PLAYER d ON d.PLAYER_ID = c.PLAYER_ID
+           WHERE c.SEASON = ? AND c.IP_OUTS >= ? AND c.PREV_IP_OUTS >= ?
+             AND c.${s.column}_CHANGE ${filter}
+           ORDER BY c.${s.column}_CHANGE ${order}, d.PLAYER_NAME
+           LIMIT ${limit}`,
+          [season, minIp * 3, minIp * 3],
         ),
       );
     },

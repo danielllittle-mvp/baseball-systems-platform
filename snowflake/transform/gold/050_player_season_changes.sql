@@ -1,0 +1,55 @@
+-- GOLD season-over-season changes, for the performance movers leaderboard.
+--
+-- One row per player and season that has a previous season with playing time immediately
+-- before it (consecutive seasons only).  LAG over the player's seasons with playing time
+-- finds the previous one; a gap year (injury, minors) yields no row, because a change across
+-- two years would not be comparable with the others.  Each change is computed from the
+-- season tables' own rounded values, so it equals the difference of the values displayed.
+-- The minimum playing time in both seasons is applied when the table is read, so a user can
+-- choose it.
+
+CREATE OR REPLACE TABLE {{gold}}.PLAYER_BATTING_CHANGES AS
+WITH played AS (
+    SELECT
+        PLAYER_ID, SEASON, TEAMS, PLATE_APPEARANCES, BATTING_AVG, ON_BASE_PCT, SLUGGING_PCT, OPS,
+        LAG(SEASON)            OVER (PARTITION BY PLAYER_ID ORDER BY SEASON) AS PREV_SEASON,
+        LAG(TEAMS)             OVER (PARTITION BY PLAYER_ID ORDER BY SEASON) AS PREV_TEAMS,
+        LAG(PLATE_APPEARANCES) OVER (PARTITION BY PLAYER_ID ORDER BY SEASON) AS PREV_PLATE_APPEARANCES,
+        LAG(BATTING_AVG)       OVER (PARTITION BY PLAYER_ID ORDER BY SEASON) AS PREV_BATTING_AVG,
+        LAG(ON_BASE_PCT)       OVER (PARTITION BY PLAYER_ID ORDER BY SEASON) AS PREV_ON_BASE_PCT,
+        LAG(SLUGGING_PCT)      OVER (PARTITION BY PLAYER_ID ORDER BY SEASON) AS PREV_SLUGGING_PCT,
+        LAG(OPS)               OVER (PARTITION BY PLAYER_ID ORDER BY SEASON) AS PREV_OPS
+    FROM {{gold}}.PLAYER_SEASON_BATTING
+    WHERE PLATE_APPEARANCES > 0
+)
+SELECT
+    PLAYER_ID, SEASON, TEAMS, PREV_SEASON, PREV_TEAMS, PLATE_APPEARANCES, PREV_PLATE_APPEARANCES,
+    BATTING_AVG,  PREV_BATTING_AVG,  BATTING_AVG  - PREV_BATTING_AVG  AS BATTING_AVG_CHANGE,
+    ON_BASE_PCT,  PREV_ON_BASE_PCT,  ON_BASE_PCT  - PREV_ON_BASE_PCT  AS ON_BASE_PCT_CHANGE,
+    SLUGGING_PCT, PREV_SLUGGING_PCT, SLUGGING_PCT - PREV_SLUGGING_PCT AS SLUGGING_PCT_CHANGE,
+    OPS,          PREV_OPS,          OPS          - PREV_OPS          AS OPS_CHANGE
+FROM played
+WHERE PREV_SEASON = SEASON - 1;
+
+CREATE OR REPLACE TABLE {{gold}}.PLAYER_PITCHING_CHANGES AS
+WITH pitched AS (
+    SELECT
+        PLAYER_ID, SEASON, TEAMS, IP_OUTS, INNINGS_PITCHED, ERA, WHIP, K_PER_9,
+        LAG(SEASON)          OVER (PARTITION BY PLAYER_ID ORDER BY SEASON) AS PREV_SEASON,
+        LAG(TEAMS)           OVER (PARTITION BY PLAYER_ID ORDER BY SEASON) AS PREV_TEAMS,
+        LAG(IP_OUTS)         OVER (PARTITION BY PLAYER_ID ORDER BY SEASON) AS PREV_IP_OUTS,
+        LAG(INNINGS_PITCHED) OVER (PARTITION BY PLAYER_ID ORDER BY SEASON) AS PREV_INNINGS_PITCHED,
+        LAG(ERA)             OVER (PARTITION BY PLAYER_ID ORDER BY SEASON) AS PREV_ERA,
+        LAG(WHIP)            OVER (PARTITION BY PLAYER_ID ORDER BY SEASON) AS PREV_WHIP,
+        LAG(K_PER_9)         OVER (PARTITION BY PLAYER_ID ORDER BY SEASON) AS PREV_K_PER_9
+    FROM {{gold}}.PLAYER_SEASON_PITCHING
+    WHERE IP_OUTS > 0
+)
+SELECT
+    PLAYER_ID, SEASON, TEAMS, PREV_SEASON, PREV_TEAMS,
+    IP_OUTS, PREV_IP_OUTS, INNINGS_PITCHED, PREV_INNINGS_PITCHED,   -- notation for display; outs for limits
+    ERA,     PREV_ERA,     ERA     - PREV_ERA     AS ERA_CHANGE,
+    WHIP,    PREV_WHIP,    WHIP    - PREV_WHIP    AS WHIP_CHANGE,
+    K_PER_9, PREV_K_PER_9, K_PER_9 - PREV_K_PER_9 AS K_PER_9_CHANGE
+FROM pitched
+WHERE PREV_SEASON = SEASON - 1;

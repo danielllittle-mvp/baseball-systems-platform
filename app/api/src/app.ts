@@ -10,7 +10,7 @@ import type { Cache } from './cache.js';
 import { DataUnavailableError, type DataSource } from './db/types.js';
 import { createGraphQL } from './graphql.js';
 import { createReleaseWatcher, releaseAwareSource, ReleaseChangedError, ReleaseUnverifiedError, withinOneRelease } from './release.js';
-import { BATTING_STATS, PITCHING_STATS, createRepository } from './repository.js';
+import { BATTING_MOVER_STATS, BATTING_STATS, PITCHING_MOVER_STATS, PITCHING_STATS, createRepository } from './repository.js';
 import { HttpError, franchiseId, parse, playerId, schemas, season, teamId } from './validation.js';
 
 type Handler = (req: Request, res: Response) => Promise<void> | void;
@@ -179,6 +179,19 @@ export function createApp({
   app.get('/api/leaders/pitching', route(async (req, res) => {
     const params = parse(schemas.pitchingLeaders, req.query);
     res.json({ ...params, label: PITCHING_STATS[params.stat].label, rows: await repo.pitchingLeaders(params) });
+  }));
+
+  // Performance movers: the largest season-over-season changes, with minimum playing time in both seasons.
+  app.get('/api/movers/batting', route(async (req, res) => {
+    const params = parse(schemas.battingMovers, req.query);
+    const spec = BATTING_MOVER_STATS[params.stat];
+    res.json({ ...params, previousSeason: params.season - 1, label: spec.label, better: spec.better, rows: await repo.battingMovers(params) });
+  }));
+
+  app.get('/api/movers/pitching', route(async (req, res) => {
+    const params = parse(schemas.pitchingMovers, req.query);
+    const spec = PITCHING_MOVER_STATS[params.stat];
+    res.json({ ...params, previousSeason: params.season - 1, label: spec.label, better: spec.better, rows: await repo.pitchingMovers(params) });
   }));
 
   // Operational data: the ops role only, and every read is audited.

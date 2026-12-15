@@ -1,6 +1,6 @@
 // Shared request validation for REST, GraphQL, and the assistant's tools.
 import { z } from 'zod';
-import { BATTING_STATS, PITCHING_STATS } from './repository.js';
+import { BATTING_MOVER_STATS, BATTING_STATS, PITCHING_MOVER_STATS, PITCHING_STATS } from './repository.js';
 
 export const playerId = z.string().regex(/^[a-z0-9.'-]{2,12}$/i, 'invalid player id');
 export const teamId = z.string().toUpperCase().pipe(z.string().regex(/^[A-Z0-9]{2,4}$/, 'invalid team id'));
@@ -21,6 +21,20 @@ export const schemas = {
     season,
     stat: z.enum(Object.keys(PITCHING_STATS) as [keyof typeof PITCHING_STATS, ...(keyof typeof PITCHING_STATS)[]]).default('era'),
     minIp: z.coerce.number().int().min(0).max(300).default(162),
+    limit: limit(100, 25),
+  }),
+  battingMovers: z.object({
+    season,
+    stat: z.enum(Object.keys(BATTING_MOVER_STATS) as [keyof typeof BATTING_MOVER_STATS, ...(keyof typeof BATTING_MOVER_STATS)[]]).default('ops'),
+    direction: z.enum(['improving', 'declining']).default('improving'),
+    minPa: z.coerce.number().int().min(0).max(800).default(300),
+    limit: limit(100, 25),
+  }),
+  pitchingMovers: z.object({
+    season,
+    stat: z.enum(Object.keys(PITCHING_MOVER_STATS) as [keyof typeof PITCHING_MOVER_STATS, ...(keyof typeof PITCHING_MOVER_STATS)[]]).default('era'),
+    direction: z.enum(['improving', 'declining']).default('improving'),
+    minIp: z.coerce.number().int().min(0).max(300).default(50),
     limit: limit(100, 25),
   }),
   page: z.object({ limit: limit(500, 100), offset }),

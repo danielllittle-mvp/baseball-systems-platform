@@ -131,6 +131,8 @@ TABLE_SOURCES: dict[str, tuple[str, ...]] = {
     "SCOUTING_LATEST": (LEGACY_DB,),
     "PLAYER_ID_EXCEPTIONS": (LEGACY_DB, VENDOR_REGISTER),
     "CURRENT_ROSTERS": (MLB_ROSTERS,),
+    "PLAYER_BATTING_CHANGES": (),
+    "PLAYER_PITCHING_CHANGES": (),
 }
 
 # Upstream dependencies: the GOLD tables of the same release each table's SQL reads.  The
@@ -149,6 +151,8 @@ TABLE_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "SCOUTING_LATEST": (),
     "PLAYER_ID_EXCEPTIONS": (),
     "CURRENT_ROSTERS": ("DIM_PLAYER", "FRANCHISES", "TEAM_SEASON_SUMMARY"),
+    "PLAYER_BATTING_CHANGES": ("PLAYER_SEASON_BATTING",),
+    "PLAYER_PITCHING_CHANGES": ("PLAYER_SEASON_PITCHING",),
 }
 
 FULL_BUILD = frozenset(SOURCES)

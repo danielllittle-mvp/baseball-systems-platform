@@ -212,6 +212,26 @@ def test_roster_games_are_counted_within_their_domain(conn):
     assert cur.fetchone() == (158, 172, 14, 14)
 
 
+def test_season_changes_compare_consecutive_seasons(conn):
+    # Performance movers: the change from the previous season, from the season tables' rounded values.
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT PREV_SEASON, PREV_OPS, OPS, OPS_CHANGE FROM GOLD_STAGING.PLAYER_BATTING_CHANGES "
+        "WHERE PLAYER_ID = 'hendegu01' AND SEASON = 2025"
+    )
+    prev_season, prev_ops, ops, change = cur.fetchone()
+    assert (prev_season, float(prev_ops), float(ops), float(change)) == (2024, 0.893, 0.787, -0.106)
+    cur.execute(
+        "SELECT PREV_SEASON, PREV_ERA, ERA, ERA_CHANGE FROM GOLD_STAGING.PLAYER_PITCHING_CHANGES "
+        "WHERE PLAYER_ID = 'skubata01' AND SEASON = 2025"
+    )
+    prev_season, prev_era, era, change = cur.fetchone()
+    assert (prev_season, float(prev_era), float(era), float(change)) == (2024, 2.39, 2.21, -0.18)
+    # The fixtures start in 2022, so no 2022 season has a previous season to compare with.
+    cur.execute("SELECT COUNT(*) FROM GOLD_STAGING.PLAYER_BATTING_CHANGES WHERE SEASON = 2022")
+    assert cur.fetchone() == (0,)
+
+
 def test_last_team_follows_the_final_stint_not_the_most_games(conn):
     # alexasc01 pitched 19 games for COL, then 2 for SFN in 2025, his last season (DA-003).
     cur = conn.cursor()

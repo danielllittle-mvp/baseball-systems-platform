@@ -16,6 +16,7 @@ export function Layout() {
     { to: '/standings', label: 'Standings' },
     { to: homeClub ? `/franchises/${homeClub.franchiseId}` : '/franchises', label: homeClub ? 'My club' : 'Clubs' },
     { to: '/leaders', label: 'Leaders' },
+    { to: '/movers', label: 'Movers' },
     ...(can(config, 'assistant') ? [{ to: '/ask', label: 'Ask the data' }] : []),
     ...(can(config, 'ops') ? [{ to: '/data-health', label: 'Data health' }] : []),
   ];

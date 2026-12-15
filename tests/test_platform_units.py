@@ -22,6 +22,32 @@ def test_committed_bronze_migration_matches_catalog():
     )
 
 
+def test_columns_added_after_v002_have_their_own_migration():
+    """A source column added later is created by its own migration, never by editing V002."""
+    migrations = ROOT / "snowflake" / "migrations"
+    for table in TABLES:
+        for column, migration in table.added_columns.items():
+            assert column in table.column_names, f"{table.legacy_fqn}: {column} is not a catalog column"
+            assert migrate.VERSION_RE.match(migration), f"{migration} is not a migration file name"
+            assert migration != "V002__bronze_legacy_tables.sql"
+            assert ddl_gen.added_column_ddl(table, column) in (migrations / migration).read_text(), (
+                f"{migration} must contain: {ddl_gen.added_column_ddl(table, column)}"
+            )
+
+
+def test_an_added_column_is_left_out_of_v002(monkeypatch):
+    from bbdp import catalog
+
+    batting = next(t for t in TABLES if t.bronze_name == "lahman_batting")
+    later = catalog.LegacyTable(**{**batting.__dict__, "columns": [*batting.columns, ("newStat", "INT")],
+                                   "added_columns": {"newStat": "V011__add_new_stat.sql"}})  # fmt: skip
+    monkeypatch.setattr(ddl_gen, "TABLES", [later if t is batting else t for t in TABLES])
+    assert ddl_gen.bronze_ddl() == (ROOT / "snowflake" / "migrations" / "V002__bronze_legacy_tables.sql").read_text()
+    assert ddl_gen.added_column_ddl(later, "newStat") == (
+        "ALTER TABLE BRONZE.LAHMAN_BATTING ADD COLUMN IF NOT EXISTS NEWSTAT VARCHAR;"
+    )
+
+
 def test_migrations_are_ordered_and_unique():
     versions = [m.version for m in migrate.discover()]
     assert versions == sorted(versions)

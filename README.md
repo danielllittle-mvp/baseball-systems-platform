@@ -50,7 +50,7 @@ flowchart LR
   MS -. parity gate .- GS
 ```
 
-Detail: [docs/architecture.md](docs/architecture.md).  Also: [installation](docs/installation.md), [application features](docs/features.md), [testing](docs/testing.md), [migration playbook](docs/migration-playbook.md), [runbook](docs/runbook.md), [Snowflake operations](docs/snowflake-operations.md), [Azure deployment](docs/deploy-azure.md), [AI-assisted development](docs/ai-assisted-development.md), and [design decisions](docs/decisions).
+Detail: [docs/architecture.md](docs/architecture.md).  Also: [installation](docs/installation.md), [application features](docs/features.md), [testing](docs/testing.md), [migration playbook](docs/migration-playbook.md), [runbook](docs/runbook.md), [Snowflake operations](docs/snowflake-operations.md), [Azure deployment](docs/deploy-azure.md), [AI-assisted development](docs/ai-assisted-development.md), and [design decisions](docs/decisions).  To maintain or extend the platform, start with [CONTRIBUTING.md](CONTRIBUTING.md): standards, branching and pull requests, migrations, baseball conventions, and a walkthrough of adding a statistic.
 
 ## Repository layout
 

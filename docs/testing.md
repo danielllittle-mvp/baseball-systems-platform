@@ -51,6 +51,7 @@
 | DA-005: freshness of roster-only releases | Lineage per table and source; cloned tables keep their source batch and dates | `tests/test_gold_release.py::test_roster_refresh_keeps_the_lineage_of_tables_it_did_not_rebuild`, `::test_full_build_lineage_names_every_source_of_every_table` |
 | DA-006: roster identities across releases | Rosters resolve players through the candidate's `DIM_PLAYER`; roster releases run only candidate-only checks | Check `gold_current_roster_players_in_release`; `tests/test_platform_units.py::test_roster_releases_run_only_checks_that_read_the_candidate` |
 | DA-007: responses spanning a publication | Multi-query responses come from one release, retried once, otherwise 503 | `app/api/test/release-consistency.test.ts` (`a player profile read across a publish...`, `a response that cannot be read from one release...`) |
+| SR-005: failed release confirmation | A failed confirmation before or after a multi-query read is never certified with the release last observed; the API returns 503 with `Retry-After` | `app/api/test/release.test.ts` (`a timeout at the final confirmation...`), `app/api/test/release-consistency.test.ts` (`a profile whose final release confirmation times out...`) |
 | DA-008: aggregated parity | Season, team-season and player-season comparisons catch offsetting errors | `tests/test_parity_gate.py::test_offsetting_player_errors_are_caught_although_every_total_matches`, `::test_a_row_missing_on_one_side_blocks` |
 
 ## Regression tests for the data architecture review findings

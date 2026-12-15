@@ -11,12 +11,15 @@ import { RELEASE_SQL } from '../src/release.js';
 /** A stand-in for Snowflake whose GOLD release can be swapped mid-test. */
 function fakeGold() {
   // swaps: releases to publish, one each time a player profile is read (a publish mid-request)
-  const state = { release: 'R1', leaderQueries: 0, releaseQueries: 0, swaps: [] as string[] };
+  // timeoutAfterProfile: release checks time out once a player profile has been read
+  const state = { release: 'R1', leaderQueries: 0, releaseQueries: 0, swaps: [] as string[], timeoutAfterProfile: false,
+    profileRead: false };
   const db: DataSource = {
     name: 'fake',
     async query<T>(sql: string): Promise<T[]> {
       if (sql === RELEASE_SQL) {
         state.releaseQueries += 1;
+        if (state.timeoutAfterProfile && state.profileRead) throw new Error('timeout');
         return [{ releaseId: state.release }] as T[];
       }
       if (sql.includes('FROM GOLD.PLAYER_SEASON_BATTING b JOIN')) {
@@ -25,6 +28,7 @@ function fakeGold() {
       }
       if (sql.includes('FROM GOLD.DIM_PLAYER WHERE PLAYER_ID = ?')) {
         const read = state.release;
+        state.profileRead = true;
         const next = state.swaps.shift();
         if (next) state.release = next; // published right after the profile was read
         return [{ playerId: 'p1', lastRelease: read }] as T[];
@@ -121,4 +125,16 @@ test('the liveness check is not labeled with a release', async () => {
   const { db } = fakeGold();
   const res = await request(appOn(db)).get('/api/health').expect(200);
   assert.equal(res.headers['x-gold-release'], undefined);
+});
+
+// SR-005: when the final release confirmation fails, the response is refused, not certified.
+test('a profile whose final release confirmation times out is refused, not labeled with the old release', async () => {
+  const { db, state } = fakeGold();
+  const app = appOn(db);
+  state.swaps = ['R2'];             // R2 goes live after the profile query (a mixed read)...
+  state.timeoutAfterProfile = true; // ...and the confirmation that would have seen it times out
+  const res = await request(app).get('/api/players/abcdeab01').expect(503);
+  assert.match(res.body.error, /could not be confirmed/);
+  assert.equal(res.headers['retry-after'], '5');
+  assert.equal(res.body.profile, undefined);
 });

@@ -9,7 +9,7 @@ import { authenticate, hasRole, requireRole, type AuthConfig, type TokenVerifier
 import type { Cache } from './cache.js';
 import { DataUnavailableError, type DataSource } from './db/types.js';
 import { createGraphQL } from './graphql.js';
-import { createReleaseWatcher, releaseAwareSource, ReleaseChangedError, withinOneRelease } from './release.js';
+import { createReleaseWatcher, releaseAwareSource, ReleaseChangedError, ReleaseUnverifiedError, withinOneRelease } from './release.js';
 import { BATTING_STATS, PITCHING_STATS, createRepository } from './repository.js';
 import { HttpError, franchiseId, parse, playerId, schemas, season, teamId } from './validation.js';
 
@@ -223,6 +223,12 @@ export function createApp({
   app.use((err: Error & { status?: number; details?: string[] }, req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof ReleaseChangedError) {
       res.status(503).set('Retry-After', '1').json({ error: err.message });
+      return;
+    }
+    if (err instanceof ReleaseUnverifiedError) {
+      // An unverified read is never returned (SR-005); the cause is logged, not shown.
+      log.error?.(JSON.stringify({ path: req.originalUrl, error: 'release confirmation failed', cause: String(err.cause) }));
+      res.status(503).set('Retry-After', '5').json({ error: err.message });
       return;
     }
     if (err instanceof DataUnavailableError) {

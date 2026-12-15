@@ -2,7 +2,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { DataTable, type Column } from '../components/DataTable';
 import { Card, ErrorState, Loading, Select } from '../components/ui';
 import { WatchStar } from '../components/WatchStar';
-import { api, type MoverRow } from '../lib/api';
+import { ApiError, api, type MoverRow } from '../lib/api';
 import { csvFilename } from '../lib/csv';
 import { fixed, int } from '../lib/format';
 import { useAsync } from '../lib/hooks';
@@ -94,7 +94,12 @@ export function MoversPage() {
         <Select label={`Min ${minimums.unit}, both seasons`} value={min} onChange={(v) => set({ min: String(v) })}
           options={minimums.options.map((n) => ({ value: n, label: String(n) }))} />
       </div>
-      {movers.error && <ErrorState error={movers.error} onRetry={movers.reload} />}
+      {movers.error instanceof ApiError && movers.error.code === 'not_published' ? (
+        <p role="status" className="rounded border border-slate-200 bg-white p-4 text-sm text-slate-600">
+          Movers will appear after the next data refresh.  The season-over-season tables are built by the data pipeline and are
+          not in the current release yet.
+        </p>
+      ) : movers.error && <ErrorState error={movers.error} onRetry={movers.reload} />}
       {movers.loading || !movers.data ? (!movers.error && <Loading />) : (
         <Card title={`${direction === 'improving' ? 'Most improved' : 'Largest declines'}: ${metric.label}, ${prev} to ${season}`}>
           <DataTable<MoverRow> dense rows={movers.data.rows} rowKey={(r) => r.playerId} columns={columns(movers.data.rows)}

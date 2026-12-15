@@ -3,7 +3,20 @@
 // Values are always bound parameters; the only interpolated pieces are column names
 // chosen from fixed allow-lists and integers already validated by zod.
 import type { Cache } from './cache.js';
-import type { DataSource, Row } from './db/types.js';
+
+/**
+ * The movers tables arrive with the first pipeline run after the feature ships.  Until then
+ * Snowflake reports a missing object, which is answered as "not published yet" rather than as
+ * an internal error.  Any other failure is passed on unchanged.
+ */
+async function notYetPublished<T>(query: Promise<T>): Promise<T> {
+  try {
+    return await query;
+  } catch (err) {
+    throw isMissingObject(err) ? new NotPublishedError(err) : err;
+  }
+}
+import { isMissingObject, NotPublishedError, type DataSource, type Row } from './db/types.js';
 
 interface StatSpec {
   column: string;
@@ -240,7 +253,7 @@ export function createRepository(
     battingMovers({ season, stat, direction, minPa, limit }: BattingMoverParams) {
       const s = BATTING_MOVER_STATS[stat];
       const { filter, order } = moverOrder(s, direction);
-      return cached(`movers:bat:${season}:${stat}:${direction}:${minPa}:${limit}`, () =>
+      return cached(`movers:bat:${season}:${stat}:${direction}:${minPa}:${limit}`, () => notYetPublished(
         db.query(
           `SELECT c.PLAYER_ID, d.PLAYER_NAME, c.TEAMS, c.PREV_TEAMS, c.PREV_SEASON,
                   c.PLATE_APPEARANCES, c.PREV_PLATE_APPEARANCES,
@@ -252,14 +265,14 @@ export function createRepository(
            LIMIT ${limit}`,
           [season, minPa, minPa],
         ),
-      );
+      ));
     },
 
     /** Pitchers whose metric changed most from the previous season, with the minimum innings in both seasons. */
     pitchingMovers({ season, stat, direction, minIp, limit }: PitchingMoverParams) {
       const s = PITCHING_MOVER_STATS[stat];
       const { filter, order } = moverOrder(s, direction);
-      return cached(`movers:pit:${season}:${stat}:${direction}:${minIp}:${limit}`, () =>
+      return cached(`movers:pit:${season}:${stat}:${direction}:${minIp}:${limit}`, () => notYetPublished(
         db.query(
           `SELECT c.PLAYER_ID, d.PLAYER_NAME, c.TEAMS, c.PREV_TEAMS, c.PREV_SEASON,
                   c.INNINGS_PITCHED, c.PREV_INNINGS_PITCHED,
@@ -271,7 +284,7 @@ export function createRepository(
            LIMIT ${limit}`,
           [season, minIp * 3, minIp * 3],
         ),
-      );
+      ));
     },
 
     pitchingLeaders({ season, stat, minIp, limit }: PitchingLeaderParams) {

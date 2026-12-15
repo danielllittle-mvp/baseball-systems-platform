@@ -5,8 +5,49 @@ import { test } from 'node:test';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { createCache } from '../src/cache.js';
-import type { DataSource, Row } from '../src/db/types.js';
+import { isMissingObject, type DataSource, type Row } from '../src/db/types.js';
 import { testApp } from './helpers.js';
+
+function failing(err: Error) {
+  const db: DataSource = {
+    name: 'failing',
+    async query<T = Row>(sql: string): Promise<T[]> {
+      if (/PLAYER_(BATTING|PITCHING)_CHANGES/.test(sql)) throw err;
+      return [] as T[];
+    },
+    async close() {},
+  };
+  return createApp({ db, cache: createCache({ ttlMs: 60_000 }), logger: {},
+    auth: { config: { mode: 'none', roleClaim: 'roles', roleMap: {} } } });
+}
+
+/** What the Snowflake driver reports for a table that is not in the published schema yet. */
+const missingTable = () => Object.assign(
+  new Error("SQL compilation error:\nObject 'GOLD.PLAYER_BATTING_CHANGES' does not exist or not authorized."),
+  { code: '002003', sqlState: '42S02' });
+
+test('before the movers tables are published, the API says so instead of an internal error', async () => {
+  for (const path of ['/api/movers/batting?season=2025', '/api/movers/pitching?season=2025']) {
+    const res = await request(failing(missingTable())).get(path).expect(503);
+    assert.equal(res.body.code, 'not_published');
+    assert.equal(res.body.error, 'This data will appear after the next data refresh.');
+    assert.equal(res.headers['retry-after'], '3600');
+  }
+});
+
+test('any other failure is still an internal error', async () => {
+  const res = await request(failing(new Error('syntax error line 1'))).get('/api/movers/batting?season=2025').expect(500);
+  assert.equal(res.body.code, undefined);
+  assert.equal(res.body.error, 'Internal server error');
+});
+
+test('the missing-object test recognizes the driver error by code, SQLSTATE or message, and nothing else', () => {
+  assert.equal(isMissingObject(missingTable()), true);
+  assert.equal(isMissingObject({ code: 2003 }), true);
+  assert.equal(isMissingObject({ sqlState: '42S02' }), true);
+  assert.equal(isMissingObject(new Error('Network error')), false);
+  assert.equal(isMissingObject(null), false);
+});
 
 function capturing() {
   const queries: { sql: string; binds: (string | number)[] }[] = [];

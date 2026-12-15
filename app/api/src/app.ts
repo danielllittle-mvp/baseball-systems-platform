@@ -7,7 +7,7 @@ import { toolsFor } from './assistant/tools.js';
 import { createAuditLog, type AuditLog } from './audit.js';
 import { authenticate, hasRole, requireRole, type AuthConfig, type TokenVerifier } from './auth.js';
 import type { Cache } from './cache.js';
-import { DataUnavailableError, type DataSource } from './db/types.js';
+import { DataUnavailableError, NotPublishedError, type DataSource } from './db/types.js';
 import { createGraphQL } from './graphql.js';
 import { createReleaseWatcher, releaseAwareSource, ReleaseChangedError, ReleaseUnverifiedError, withinOneRelease } from './release.js';
 import { BATTING_MOVER_STATS, BATTING_STATS, PITCHING_MOVER_STATS, PITCHING_STATS, createRepository } from './repository.js';
@@ -242,6 +242,10 @@ export function createApp({
       // An unverified read is never returned (SR-005); the cause is logged, not shown.
       log.error?.(JSON.stringify({ path: req.originalUrl, error: 'release confirmation failed', cause: String(err.cause) }));
       res.status(503).set('Retry-After', '5').json({ error: err.message });
+      return;
+    }
+    if (err instanceof NotPublishedError) {
+      res.status(503).set('Retry-After', '3600').json({ error: err.message, code: err.code });
       return;
     }
     if (err instanceof DataUnavailableError) {

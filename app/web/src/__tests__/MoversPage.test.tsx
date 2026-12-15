@@ -68,3 +68,26 @@ test('changes keep their sign with a true minus, in the metric\'s format', () =>
   expect(signedChange(metricFor('pitching', 'era'), -0.18)).toBe('−0.18');
   expect(signedChange(metricFor('pitching', 'k9'), 1.25)).toBe('+1.3');
 });
+
+test('before the movers tables are published, the page says when they will appear instead of showing an error', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.startsWith('/api/seasons')) return new Response(JSON.stringify([2025, 2024]), { status: 200 });
+    return new Response(JSON.stringify({ error: 'This data will appear after the next data refresh.', code: 'not_published' }), { status: 503 });
+  }));
+  open();
+  expect(await screen.findByText(/Movers will appear after the next data refresh/)).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
+});
+
+test('any other failure still shows the error with a retry', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.startsWith('/api/seasons')) return new Response(JSON.stringify([2025, 2024]), { status: 200 });
+    return new Response(JSON.stringify({ error: 'Internal server error' }), { status: 500 });
+  }));
+  open();
+  expect(await screen.findByText(/Internal server error/)).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  expect(screen.queryByText(/after the next data refresh/)).toBeNull();
+});

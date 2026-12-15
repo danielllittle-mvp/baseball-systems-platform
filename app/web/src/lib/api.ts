@@ -159,7 +159,8 @@ export interface OpsSummary {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** A machine-readable reason, when the API gives one (e.g. `not_published`). */
+  constructor(public status: number, message: string, public code?: string) {
     super(message);
   }
 }
@@ -182,7 +183,7 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   noteRelease(res);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, body.error ?? res.statusText);
+    throw new ApiError(res.status, body.error ?? res.statusText, typeof body.code === 'string' ? body.code : undefined);
   }
   return res.json() as Promise<T>;
 }

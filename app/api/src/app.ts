@@ -9,7 +9,7 @@ import { authenticate, hasRole, requireRole, type AuthConfig, type TokenVerifier
 import type { Cache } from './cache.js';
 import type { DataSource } from './db/types.js';
 import { createGraphQL } from './graphql.js';
-import { createReleaseWatcher } from './release.js';
+import { createReleaseWatcher, releaseAwareSource } from './release.js';
 import { BATTING_STATS, PITCHING_STATS, createRepository } from './repository.js';
 import { HttpError, franchiseId, parse, playerId, schemas, season, teamId } from './validation.js';
 
@@ -26,7 +26,7 @@ export interface AppOptions {
   /** Anthropic client; when absent the assistant endpoint reports that it is disabled. */
   assistant?: { client: Parameters<typeof askAssistant>[0]; model: string } | null;
   logger?: Pick<Console, 'info' | 'error'> | Record<string, never>;
-  /** How often to check GOLD.RELEASE for a new release (default one minute). */
+  /** Longest time a response served entirely from cache can lag a new release (default 10 seconds). */
   releaseCheckMs?: number;
   /** Authentication: OIDC token verification in production; mode 'none' only for local use. */
   auth: { config: AuthConfig; verify?: TokenVerifier | null };
@@ -34,6 +34,8 @@ export interface AppOptions {
   scoutingDb?: DataSource | null;
   /** Audit sink; defaults to JSON lines through the logger. */
   audit?: AuditLog;
+  /** Clock for release checks (tests). */
+  now?: () => number;
 }
 
 export function createApp({
@@ -43,12 +45,12 @@ export function createApp({
   homeFranchiseId = null,
   assistant = null,
   logger = console,
-  releaseCheckMs = 60_000,
+  releaseCheckMs = 10_000,
   auth,
   scoutingDb = null,
   audit: auditOption,
+  now = Date.now,
 }: AppOptions) {
-  const repo = createRepository(db, cache, scoutingDb);
   const log = logger as Partial<Pick<Console, 'info' | 'error'>>;
   const audit = auditOption ?? createAuditLog((line) => log.info?.(line));
   const access = (req: Request) => ({ scouting: hasRole(req.user, 'scouting') && scoutingDb !== null });
@@ -56,12 +58,20 @@ export function createApp({
     db,
     cache,
     intervalMs: releaseCheckMs,
+    now,
     onError: (err) => log.error?.(JSON.stringify({ msg: 'release check failed', error: String(err) })),
   });
+  // Every query that reaches Snowflake first confirms the live release; cache keys carry it.
+  const repo = createRepository(
+    releaseAwareSource(db, release),
+    cache,
+    scoutingDb ? releaseAwareSource(scoutingDb, release) : null,
+    () => release.current(),
+  );
   const app = express();
   app.disable('x-powered-by');
   app.use(helmet({ contentSecurityPolicy: false })); // API only; the web app sets its own CSP
-  app.use(cors({ origin: corsOrigins }));
+  app.use(cors({ origin: corsOrigins, exposedHeaders: ['X-Gold-Release'] }));
   app.use(express.json({ limit: '10kb' }));
   app.use('/api', rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: 'draft-7', legacyHeaders: false }));
   app.use((req, res, next) => {
@@ -81,9 +91,20 @@ export function createApp({
   // Everything else requires an authenticated user with at least the viewer role.
   app.use('/api', authenticate(auth.config, auth.verify ?? null, audit), requireRole('viewer', audit));
 
-  // Before serving data, make sure cached responses belong to the live GOLD release.
-  app.use('/api', (_req, _res, next) => {
-    release.refresh().then(() => next(), next);
+  // Before serving data, make sure cached responses belong to the live GOLD release, and
+  // label every response with the release it was served from, so clients can tell when a
+  // page holds data from two releases and reload it.
+  app.use('/api', (_req, res, next) => {
+    release.refresh().then(() => {
+      const label = () => res.setHeader('X-Gold-Release', release.current() ?? 'unknown');
+      label();
+      const json = res.json.bind(res);
+      res.json = (body) => {
+        label(); // the release may have been confirmed again while this request queried the database
+        return json(body);
+      };
+      next();
+    }, next);
   });
 
   // Runtime configuration for the web app: the default club, features, the live release,

@@ -77,3 +77,18 @@ test('concurrent requests share one release check', async () => {
   await Promise.all([watcher.refresh(), watcher.refresh(), watcher.refresh()]);
   assert.equal(db.calls, 1);
 });
+
+test('a check before a query runs whenever the last check is older than its limit', async () => {
+  let clock = 0;
+  const db = fakeDb(['20261214T060000', '20261214T133000']);
+  const cache = createCache({ ttlMs: 60_000 });
+  const watcher = createReleaseWatcher({ db, cache, intervalMs: 60_000, now: () => clock });
+  await watcher.refresh();
+  clock = 500;
+  await watcher.refresh({ maxAgeMs: 1000 }); // too soon: no query
+  assert.equal(db.calls, 1);
+  clock = 1500;
+  await watcher.refresh({ maxAgeMs: 1000 }); // far sooner than the interval, but past the limit
+  assert.equal(db.calls, 2);
+  assert.equal(watcher.current(), '20261214T133000');
+});

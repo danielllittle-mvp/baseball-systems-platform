@@ -1,4 +1,16 @@
 import { useEffect, useState } from 'react';
+import { RELEASE_EVENT } from './api';
+
+/** Increments whenever a newer GOLD release is seen, so data on screen is reloaded together. */
+export function useReleaseVersion(): number {
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const bump = () => setVersion((v) => v + 1);
+    window.addEventListener(RELEASE_EVENT, bump);
+    return () => window.removeEventListener(RELEASE_EVENT, bump);
+  }, []);
+  return version;
+}
 
 export interface AsyncState<T> {
   data: T | undefined;
@@ -6,8 +18,12 @@ export interface AsyncState<T> {
   loading: boolean;
 }
 
-/** Run an async loader whenever deps change; cancels stale requests so results never arrive out of order. */
+/**
+ * Run an async loader whenever deps change, and again when a newer GOLD release is seen, so a
+ * page never shows data from two releases.  Cancels stale requests so results never arrive out of order.
+ */
 export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: unknown[]): AsyncState<T> {
+  const release = useReleaseVersion();
   const [state, setState] = useState<AsyncState<T>>({ data: undefined, error: undefined, loading: true });
   useEffect(() => {
     const controller = new AbortController();
@@ -18,7 +34,7 @@ export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: unk
         if (error.name !== 'AbortError') setState({ data: undefined, error, loading: false });
       });
     return () => controller.abort();
-  }, deps);
+  }, [...deps, release]);
   return state;
 }
 

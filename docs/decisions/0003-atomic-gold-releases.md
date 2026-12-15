@@ -12,7 +12,7 @@ Publish gold as a complete release with a single atomic switch.
 * Partial refreshes, such as the daily rosters, clone the live release into `GOLD_STAGING`, rebuild their tables, and publish by the same swap.  They skip parity, because the cloned tables already passed it and the rebuilt ones have no legacy report.  A single-slot Airflow pool serializes all releases.
 
 ## Consequences
-* Consumers see the previous release or the new one, never a mix, and every published table carries the same release id.  The API clears its cache within a minute of a new release id.
+* Consumers see the previous release or the new one, never a mix, and every published table carries the same release id.  The API's cache never crosses releases: its keys carry the release id, the first database query after a publish clears it, and every response names its release (`X-Gold-Release`) so the web app reloads a page as a whole.
 * A swap requires ownership of both schemas, so they are owned by the transformation role (migration V006).  Grants stay with each schema object through a swap, so read access is granted by the publish step after the checks pass instead of by future grants, which would expose unchecked candidates.
 * Rollback covers the most recent release until the next build begins.  Older states are restored by re-running the batch that produced them (bronze keeps every batch), subject to the reconciliation gate; otherwise the fix is forward, with a new batch.
 * Objects that reference `GOLD` tables by name, such as views in other schemas, resolve to the new release after the swap.  Objects inside `GOLD` must be rebuilt in each candidate, which the gold SQL already does.

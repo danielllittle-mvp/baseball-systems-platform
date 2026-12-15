@@ -36,7 +36,7 @@ sequenceDiagram
       AF->>SF: write RELEASE, grant read access, SWAP GOLD_STAGING WITH GOLD (atomic)
     end
   end
-  Note over AF,SF: The API notices the new GOLD.RELEASE id within a minute and clears its cache
+  Note over AF,SF: The API's next database query confirms the new GOLD.RELEASE id and clears its cache
 ```
 
 `bbdp/catalog.py` is the single description of the legacy tables.  The SQL Server DDL, the extract, the bronze DDL (generated into `V002`), the `COPY` column lists, and the reconciliation queries are all derived from it, and a test fails if the committed migration drifts from the catalog.
@@ -101,7 +101,7 @@ flowchart LR
 * Input is validated with zod before any query; values are always bound parameters, and the few interpolated tokens (sort columns, limits) come from allow-lists or validated integers.
 * GraphQL resolves nested players through a per-request DataLoader, so a 40-player roster costs one batched lookup.
 * The API connects as a key-pair service user with a role that can read `GOLD` (except scouting) and `OPS`, on its own X-Small warehouse with a two-minute statement timeout and 60-second auto-suspend.  A second connection with the scouting role serves only users with the `scouting` role (see Access control below).
-* Slow-changing queries are cached in the API for up to five minutes, and Snowflake's result cache serves repeated identical queries without warehouse time.  The cache is release-aware: the API reads `GOLD.RELEASE` at most once a minute and clears the cache when the release id changes, so responses never outlive their release by more than a minute.  `/api/health` reports the live release id.  Why the API reads Snowflake directly rather than a separate application database: [decision 0009](decisions/0009-api-reads-snowflake-directly.md).
+* Slow-changing queries are cached in the API for up to five minutes, and Snowflake's result cache serves repeated identical queries without warehouse time.  The cache never crosses releases: cache keys carry the live release id; every query that reaches Snowflake (a cache miss or an uncached query) first confirms `GOLD.RELEASE` (at most once a second) and clears the cache if a new release went live; and requests answered entirely from cache re-check at least every 10 seconds (`RELEASE_CHECK_MS`).  Every response carries an `X-Gold-Release` header, and the web app reloads the data on screen when it changes, so a page never shows two releases side by side.  A response can lag a publish by at most about a second when it queries the database, or 10 seconds when it is served entirely from cache.
 
 ## Access control
 

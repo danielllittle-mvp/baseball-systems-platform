@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { ApiError, api, type AppConfig, type FranchiseSummary } from './api';
+import { useReleaseVersion } from './hooks';
 
 const STORAGE_KEY = 'baseball-ops.home-club';
 
@@ -28,6 +29,7 @@ export function ClubProvider({ children }: { children: ReactNode }) {
   const [franchises, setFranchises] = useState<FranchiseSummary[]>([]);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [accessError, setAccessError] = useState<401 | 403 | null>(null);
+  const release = useReleaseVersion(); // reload configuration (including the release id) after a publish
   const [selected, setSelected] = useState<string | null>(readStored());
 
   useEffect(() => {
@@ -36,12 +38,13 @@ export function ClubProvider({ children }: { children: ReactNode }) {
         setConfig(cfg);
         setFranchises(list);
         setSelected((current) => current ?? cfg.homeFranchiseId);
+        setAccessError(null);
       })
       .catch((err: unknown) => {
         if (err instanceof ApiError && (err.status === 401 || err.status === 403)) setAccessError(err.status);
         setConfig({ homeFranchiseId: null, assistantEnabled: false, release: null, user: { name: null, roles: [] } });
       });
-  }, []);
+  }, [release]);
 
   const setHomeClub = (franchiseId: string | null) => {
     setSelected(franchiseId);

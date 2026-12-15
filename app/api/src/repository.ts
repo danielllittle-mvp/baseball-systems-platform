@@ -48,9 +48,15 @@ export const GENERAL_ACCESS: Access = { scouting: false };
  * @param db        general connection (BASEBALL_APP_READER: GOLD and OPS, never scouting)
  * @param scoutingDb connection with BASEBALL_SCOUTING_READER, used only for callers with scouting access
  */
-export function createRepository(db: DataSource, cache: Cache, scoutingDb: DataSource | null = null) {
+export function createRepository(
+  db: DataSource,
+  cache: Cache,
+  scoutingDb: DataSource | null = null,
+  /** The live GOLD release id; cache keys carry it, so entries never cross releases. */
+  currentRelease: () => string | null = () => null,
+) {
   const scoutingSource = (access: Access) => (access.scouting ? scoutingDb : null);
-  const cached = <T>(key: string, fn: () => Promise<T>) => cache.wrap(key, fn);
+  const cached = <T>(key: string, fn: () => Promise<T>) => cache.wrap(`${currentRelease() ?? 'unknown'}:${key}`, fn);
 
   return {
     async seasons(): Promise<number[]> {

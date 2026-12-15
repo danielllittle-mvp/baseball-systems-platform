@@ -118,8 +118,22 @@ export class ApiError extends Error {
   }
 }
 
+/** Fired when responses start coming from a newer GOLD release; pages reload their data. */
+export const RELEASE_EVENT = 'gold-release-changed';
+let seenRelease: string | null = null;
+
+/** Every API response names the GOLD release it was served from (X-Gold-Release). */
+export function noteRelease(res: Response) {
+  const release = res.headers.get('X-Gold-Release');
+  if (!release || release === 'unknown') return;
+  const changed = seenRelease !== null && release !== seenRelease;
+  seenRelease = release;
+  if (changed) window.dispatchEvent(new Event(RELEASE_EVENT));
+}
+
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`/api${path}`, { signal });
+  noteRelease(res);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new ApiError(res.status, body.error ?? res.statusText);
@@ -153,6 +167,7 @@ export const api = {
     const res = await fetch('/api/assistant', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question }),
     });
+    noteRelease(res);
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new ApiError(res.status, body.error ?? res.statusText);
     return body as AssistantAnswer;

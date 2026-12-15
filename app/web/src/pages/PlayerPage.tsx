@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { CareerChart, type SeriesPoint } from '../charts/CareerChart';
 import { ScoutingGrades } from '../charts/ScoutingGrades';
 import { DataTable } from '../components/DataTable';
+import { PerformanceChanges } from '../components/PerformanceChanges';
 import { PlayerIds } from '../components/PlayerLinks';
 import { Badge, Card, ErrorState, Loading, Stat } from '../components/ui';
 import { api, type BattingSeason, type PitchingSeason } from '../lib/api';
@@ -64,6 +65,8 @@ export function PlayerPage() {
           )}
         </div>
       </div>
+
+      <PerformanceChanges batting={batting} pitching={pitching} preferPitching={isPitcher} />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card title="Career">

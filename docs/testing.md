@@ -34,6 +34,7 @@
 | BSP-101: player comparison rules | Favorable values by direction; ties as displayed, missing values and playing time are never marked; only seasons both players played; age as of June 30 | `app/web/src/__tests__/compare.test.ts` |
 | BSP-101: player comparison page | Select, replace and swap players; fall back to a common season and say so; explain unknown players and players with nothing in common | `app/web/src/__tests__/ComparePage.test.tsx` |
 | BSP-101: scouting separation | Comparing players never reads a scouting report, so none is audited | `app/api/test/graphql.test.ts` (`the player comparison query returns profiles...`) |
+| BSP-102: year-over-year performance changes | The two most recent seasons played, signed changes at displayed precision, lower-is-better metrics, workload as context, no change against an unrecorded value, skipped seasons and small samples named; arrows and words alongside color | `app/web/src/__tests__/changes.test.tsx` |
 
 ## Regression tests for the design review findings
 

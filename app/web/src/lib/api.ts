@@ -70,6 +70,14 @@ export interface PitchingSeason {
   season: number; teams: string; wins: number; losses: number; games: number; gamesStarted: number; saves: number;
   ipOuts: number; inningsPitched: number; strikeouts: number; walks: number; era: number | null; whip: number | null;
   kPer9: number | null;
+  /** Null for early seasons, when batters faced were not recorded. */
+  battersFaced?: number | null;
+}
+
+/** What the player comparison shows about each player (read through GraphQL). */
+export interface ComparisonProfile {
+  id: string; name: string; primaryPosition: string | null; bats: string | null; throws: string | null;
+  birthDate: string | null;
 }
 
 export interface TeamSeason {
@@ -153,6 +161,18 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+async function graphql<T>(query: string, variables: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+  const res = await fetch('/api/graphql', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables }), signal,
+  });
+  noteRelease(res);
+  const body = await res.json().catch(() => ({}));
+  // GraphQL reports failures in the body, usually with status 200.
+  const message = body.errors?.[0]?.message ?? (res.ok ? null : body.error ?? res.statusText);
+  if (message !== null) throw new ApiError(res.status, message);
+  return body.data as T;
+}
+
 export interface FranchiseSummary {
   franchiseId: string; franchiseName: string; clubAbbrev: string | null; mlbTeamId: number | null;
   firstSeason: number; lastSeason: number; worldSeriesTitles: number; pennants: number;
@@ -191,6 +211,12 @@ export const api = {
   player: (id: string, s?: AbortSignal) => get<PlayerDetail>(`/players/${encodeURIComponent(id)}`, s),
   playerSeasons: (id: string, s?: AbortSignal) =>
     get<{ batting: BattingSeason[]; pitching: PitchingSeason[] }>(`/players/${encodeURIComponent(id)}/seasons`, s),
+  /** Two profiles in one request.  GraphQL returns only the fields asked for, so comparing players
+   *  never reads (or audits a read of) the scouting report that the REST profile includes. */
+  comparisonProfiles: (a: string, b: string, s?: AbortSignal) =>
+    graphql<{ a: ComparisonProfile | null; b: ComparisonProfile | null }>(
+      `query Compare($a: ID!, $b: ID!) { a: player(id: $a) { ...Side } b: player(id: $b) { ...Side } }
+       fragment Side on Player { id name primaryPosition bats throws birthDate }`, { a, b }, s),
   standings: (season: number, s?: AbortSignal) => get<TeamSeason[]>(`/standings/${season}`, s),
   franchise: (id: string, s?: AbortSignal) => get<Franchise>(`/franchises/${id}`, s),
   roster: (teamId: string, season: number, s?: AbortSignal) => get<Roster>(`/teams/${teamId}/${season}/roster`, s),

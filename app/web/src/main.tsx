@@ -5,6 +5,7 @@ import { Layout } from './components/Layout';
 import { ClubProvider } from './lib/club';
 import { AskPage } from './pages/AskPage';
 import { ClubsPage } from './pages/ClubsPage';
+import { ComparePage } from './pages/ComparePage';
 import './index.css';
 import { DataHealthPage } from './pages/DataHealthPage';
 import { FranchisePage } from './pages/FranchisePage';
@@ -21,6 +22,7 @@ const router = createBrowserRouter([
     children: [
       { path: '/', element: <OverviewPage /> },
       { path: '/players', element: <PlayersPage /> },
+      { path: '/players/compare', element: <ComparePage /> },
       { path: '/players/:playerId', element: <PlayerPage /> },
       { path: '/standings', element: <StandingsPage /> },
       { path: '/franchises', element: <ClubsPage /> },

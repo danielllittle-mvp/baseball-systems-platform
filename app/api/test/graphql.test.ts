@@ -46,3 +46,19 @@ test('leaderboard arguments are validated', async () => {
   const res = await gql('{ battingLeaders(season: 2024, stat: "drop") { value } }');
   assert.ok(res.body.errors?.length);
 });
+
+test('the player comparison query returns profiles without reading scouting reports (BSP-101)', async () => {
+  const events: { event: string }[] = [];
+  const { app: audited } = await testApp({ audit: (e) => { events.push(e as { event: string }); } });
+  // The web app sends this query; keep the two in step (app/web/src/lib/api.ts).
+  const res = await request(audited).post('/api/graphql').send({
+    query: `query Compare($a: ID!, $b: ID!) { a: player(id: $a) { ...Side } b: player(id: $b) { ...Side } }
+            fragment Side on Player { id name primaryPosition bats throws birthDate }`,
+    variables: { a: 'hendegu01', b: 'hendegu01' },
+  }).expect(200);
+  assert.equal(res.body.errors, undefined);
+  assert.deepEqual(res.body.data.a, {
+    id: 'hendegu01', name: 'Gunnar Henderson', primaryPosition: 'SS', bats: 'L', throws: 'R', birthDate: '2001-06-29',
+  });
+  assert.equal(events.filter((e) => e.event === 'scouting_read').length, 0);
+});

@@ -47,6 +47,10 @@ export function PlayerPage() {
           </p>
         </div>
         <div className="flex flex-col items-end gap-1 text-sm">
+          <Link className="mb-1 rounded bg-field px-3 py-1.5 font-medium text-white hover:bg-field-light"
+            to={`/players/compare?a=${encodeURIComponent(p.playerId)}`}>
+            Compare Player
+          </Link>
           {p.lastTeamId && p.lastSeason && (
             <Link className="text-field underline" to={`/teams/${p.lastTeamId}/${p.lastSeason}`}>
               {p.lastSeason} {p.lastTeamId} roster

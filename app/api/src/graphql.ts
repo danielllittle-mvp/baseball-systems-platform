@@ -7,7 +7,7 @@ import { GraphQLError } from 'graphql';
 import { createSchema, createYoga } from 'graphql-yoga';
 import type { AuditLog } from './audit.js';
 import { hasRole, type User } from './auth.js';
-import type { Row } from './db/types.js';
+import { DataUnavailableError, type Row } from './db/types.js';
 import type { Repository } from './repository.js';
 import { franchiseId, parse, playerId, schemas, season, teamId } from './validation.js';
 
@@ -159,7 +159,18 @@ export function createGraphQL(repo: Repository, audit: AuditLog) {
     schema: createSchema({ typeDefs, resolvers }),
     graphqlEndpoint: '/api/graphql',
     landingPage: false,
-    maskedErrors: true,
+    // Unexpected errors are masked; an unavailable warehouse is reported as such.
+    maskedErrors: {
+      maskError: (error, message) => {
+        const original = (error as { originalError?: unknown }).originalError;
+        if (original instanceof DataUnavailableError) {
+          return new GraphQLError(original.message, { extensions: { code: 'SERVICE_UNAVAILABLE' } });
+        }
+        // Deliberate errors (validation, authorization) are GraphQLErrors, raw or as the original.
+        if (error instanceof GraphQLError && (!original || original instanceof GraphQLError)) return error;
+        return new GraphQLError(message);
+      },
+    },
     // Express mounts Yoga as middleware, so the server context carries the Express request.
     context: (initial) => ({
       user: (initial as unknown as { req?: Request }).req?.user,

@@ -39,3 +39,13 @@ def test_parity_gates_the_publish_inside_one_task():
     dag = DagBag(dag_folder=str(DAGS_DIR), include_examples=False).dags["legacy_migration_daily"]
     assert "report_parity" not in dag.task_ids  # parity runs before the swap, in build_check_publish
     assert dag.get_task("build_check_publish").downstream_task_ids == set()
+
+
+def test_a_late_vendor_feed_triggers_the_lateness_alert():
+    from airflow.models import DagBag
+
+    dag = DagBag(dag_folder=str(DAGS_DIR), include_examples=False).dags["vendor_register_feed"]
+    sensor = dag.get_task("wait_for_file")
+    assert sensor.on_failure_callback is not None
+    assert getattr(sensor.on_failure_callback, "__name__", "") == "_late"  # records LATE and alerts once
+    assert sensor.mode == "reschedule"  # waiting does not hold a worker slot

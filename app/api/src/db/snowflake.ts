@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import snowflake from 'snowflake-sdk';
 import type { SnowflakeConfig } from '../config.js';
 import { normalizeRow } from './normalize.js';
-import type { DataSource, Row } from './types.js';
+import { DataUnavailableError, isUnavailable, type DataSource, type Row } from './types.js';
 
 export function createSnowflakeSource(cfg: SnowflakeConfig): DataSource {
   snowflake.configure({ logLevel: 'WARN' });
@@ -29,10 +29,12 @@ export function createSnowflakeSource(cfg: SnowflakeConfig): DataSource {
 
   return {
     name: 'snowflake',
-    query<T = Row>(sql: string, binds: (string | number)[] = []): Promise<T[]> {
-      return pool.use(
-        (conn) =>
-          new Promise<T[]>((resolve, reject) => {
+    async query<T = Row>(sql: string, binds: (string | number)[] = []): Promise<T[]> {
+      let acquired = false;
+      try {
+        return await pool.use((conn) => {
+          acquired = true;
+          return new Promise<T[]>((resolve, reject) => {
             conn.execute({
               sqlText: sql,
               binds,
@@ -40,8 +42,12 @@ export function createSnowflakeSource(cfg: SnowflakeConfig): DataSource {
               complete: (err, _stmt, rows) =>
                 err ? reject(err) : resolve(((rows ?? []) as Row[]).map(normalizeRow) as T[]),
             });
-          }),
-      );
+          });
+        });
+      } catch (err) {
+        // No connection (network, credentials, account unavailable) is an outage, not a bug.
+        throw isUnavailable(err, acquired) ? new DataUnavailableError(err) : err;
+      }
     },
     async close() {
       await pool.drain();

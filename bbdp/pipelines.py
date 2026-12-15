@@ -217,9 +217,7 @@ def vendor_register(feed_date: date, triggered_by: str = "manual") -> int:
                 vendor_feed.record_arrival(conn, feed_date, path.name, check.rows, "QUARANTINED", message)
                 raise vendor_feed.FeedRejected(f"Quarantined to {moved}: {message}")
         with run.step("load_bronze") as info:
-            loaded = vendor_feed.load_feed(conn, path, feed_date, new_batch_id())
-            if loaded != check.rows:
-                raise RuntimeError(f"Validated {check.rows:,} rows but loaded {loaded:,}")
+            loaded = vendor_feed.load_feed(conn, path, feed_date, new_batch_id(), expected_rows=check.rows)
             vendor_feed.record_arrival(conn, feed_date, path.name, loaded, "ACCEPTED", "Loaded to BRONZE")
             info["rows"] = loaded
     return loaded

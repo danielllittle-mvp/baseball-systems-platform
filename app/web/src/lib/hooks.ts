@@ -28,10 +28,14 @@ export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: unk
   useEffect(() => {
     const controller = new AbortController();
     setState((s) => ({ ...s, loading: true, error: undefined }));
+    // A superseded request must never overwrite newer results, even if its response
+    // had already arrived when it was cancelled (rapid typing in a search box).
     load(controller.signal)
-      .then((data) => setState({ data, error: undefined, loading: false }))
+      .then((data) => {
+        if (!controller.signal.aborted) setState({ data, error: undefined, loading: false });
+      })
       .catch((error: Error) => {
-        if (error.name !== 'AbortError') setState({ data: undefined, error, loading: false });
+        if (!controller.signal.aborted && error.name !== 'AbortError') setState({ data: undefined, error, loading: false });
       });
     return () => controller.abort();
   }, [...deps, release]);

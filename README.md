@@ -21,7 +21,7 @@ It uses real public data: every MLB season from 1871 through 2025 (the Lahman Ba
 | Application | Node.js/TypeScript API (REST and GraphQL with DataLoader batching) reading Snowflake gold with a read-only role and a response cache, React/TypeScript front end with Tailwind CSS and D3 visualizations |
 | Access control | OpenID Connect sign-in verified by the API, four roles (viewer, scouting, ops, assistant) enforced on REST, GraphQL, and assistant tools, scouting separated in Snowflake by role, structured audit events, and localhost-only port bindings for local use |
 | AI feature | Claude tool use over the API's own validated, read-only queries; every lookup is shown with the answer |
-| Engineering practice | About 100 automated tests, CI for every layer, containers, and architecture decision records |
+| Engineering practice | About 120 automated tests, CI for every layer, containers, and architecture decision records |
 
 ## Architecture
 
@@ -50,7 +50,7 @@ flowchart LR
   MS -. parity gate .- GS
 ```
 
-Detail: [docs/architecture.md](docs/architecture.md).  Also: [installation](docs/installation.md), [migration playbook](docs/migration-playbook.md), [runbook](docs/runbook.md), [Snowflake operations](docs/snowflake-operations.md), [Azure deployment](docs/deploy-azure.md), [AI-assisted development](docs/ai-assisted-development.md), and [design decisions](docs/decisions).
+Detail: [docs/architecture.md](docs/architecture.md).  Also: [installation](docs/installation.md), [testing](docs/testing.md), [migration playbook](docs/migration-playbook.md), [runbook](docs/runbook.md), [Snowflake operations](docs/snowflake-operations.md), [Azure deployment](docs/deploy-azure.md), [AI-assisted development](docs/ai-assisted-development.md), and [design decisions](docs/decisions).
 
 ## Repository layout
 
@@ -110,7 +110,7 @@ make lint
 
 SQL is tested where it runs.  `make test-snowflake` (and the CI job of the same purpose) creates a transient Snowflake database, applies the migrations, loads real 2022 to 2025 fixture data through the production `PUT`/`COPY` code, runs every silver and gold SQL file and every data quality check, and drops the database.  It then runs the API test suite live against published gold.
 
-So that every pull request can test the API without credentials, the API tests replay recorded query results from `app/api/test/recordings`.  A query with no recording fails the test, which catches any changed SQL; `npm run test:record` refreshes the recordings from Snowflake.
+[docs/testing.md](docs/testing.md) maps the principal risks (failed loads, failed publication, parity, late or bad vendor files, caching, outages) to the tests that cover them.  So that every pull request can test the API without credentials, the API tests replay recorded query results from `app/api/test/recordings`.  A query with no recording fails the test, which catches any changed SQL; `npm run test:record` refreshes the recordings from Snowflake.
 
 ## Data and licensing
 

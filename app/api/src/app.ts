@@ -7,7 +7,7 @@ import { toolsFor } from './assistant/tools.js';
 import { createAuditLog, type AuditLog } from './audit.js';
 import { authenticate, hasRole, requireRole, type AuthConfig, type TokenVerifier } from './auth.js';
 import type { Cache } from './cache.js';
-import type { DataSource } from './db/types.js';
+import { DataUnavailableError, type DataSource } from './db/types.js';
 import { createGraphQL } from './graphql.js';
 import { createReleaseWatcher, releaseAwareSource } from './release.js';
 import { BATTING_STATS, PITCHING_STATS, createRepository } from './repository.js';
@@ -211,6 +211,11 @@ export function createApp({
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
 
   app.use((err: Error & { status?: number; details?: string[] }, req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof DataUnavailableError) {
+      log.error?.(JSON.stringify({ path: req.originalUrl, error: 'data warehouse unavailable', cause: String(err.cause) }));
+      res.status(503).set('Retry-After', '30').json({ error: err.message });
+      return;
+    }
     const status = err.status ?? 500;
     if (status >= 500) log.error?.(JSON.stringify({ path: req.originalUrl, error: err.message }));
     res.status(status).json({

@@ -128,17 +128,31 @@ def previous_accepted_rows(conn, feed_date: date) -> int | None:
     return int(row[0]) if row else None
 
 
-def load_feed(conn, path: Path, feed_date: date, batch_id: str) -> int:
+def load_feed(conn, path: Path, feed_date: date, batch_id: str, expected_rows: int | None = None) -> int:
+    """Load a validated file as the feed for its date, replacing any earlier file for that date.
+
+    The delete and the COPY run in one transaction, with the row count checked before
+    COMMIT: if the replacement fails, the previously accepted feed for the date is kept.
+    """
     stage_dir = f"@BRONZE.LANDING/vendor/chadwick/{feed_date.isoformat()}"
     cols = ", ".join(c.upper() for c in EXPECTED_COLUMNS)
     positions = ", ".join(f"t.${i}" for i in range(1, len(EXPECTED_COLUMNS) + 1))
     cur = conn.cursor()
     cur.execute(f"PUT 'file://{path.resolve().as_posix()}' {stage_dir} AUTO_COMPRESS = TRUE OVERWRITE = TRUE")
-    cur.execute("DELETE FROM BRONZE.CHADWICK_PEOPLE WHERE _FEED_DATE = %s", (feed_date.isoformat(),))
-    cur.execute(
-        f"COPY INTO BRONZE.CHADWICK_PEOPLE ({cols}, _FEED_DATE, _BATCH_ID, _SOURCE_FILE, _SOURCE_ROW, _LOADED_AT) "
-        f"FROM (SELECT {positions}, '{feed_date.isoformat()}'::DATE, '{batch_id}', METADATA$FILENAME, "
-        f"METADATA$FILE_ROW_NUMBER, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ FROM {stage_dir}/{path.name}.gz t) "
-        "FILE_FORMAT = (FORMAT_NAME = 'BRONZE.CSV_WITH_HEADER') ON_ERROR = ABORT_STATEMENT FORCE = TRUE"
-    )
-    return sum(int(r[3]) for r in cur.fetchall() if r and str(r[1]).upper() == "LOADED")
+    cur.execute("BEGIN TRANSACTION")
+    try:
+        cur.execute("DELETE FROM BRONZE.CHADWICK_PEOPLE WHERE _FEED_DATE = %s", (feed_date.isoformat(),))
+        cur.execute(
+            f"COPY INTO BRONZE.CHADWICK_PEOPLE ({cols}, _FEED_DATE, _BATCH_ID, _SOURCE_FILE, _SOURCE_ROW, _LOADED_AT) "
+            f"FROM (SELECT {positions}, '{feed_date.isoformat()}'::DATE, '{batch_id}', METADATA$FILENAME, "
+            f"METADATA$FILE_ROW_NUMBER, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ FROM {stage_dir}/{path.name}.gz t) "
+            "FILE_FORMAT = (FORMAT_NAME = 'BRONZE.CSV_WITH_HEADER') ON_ERROR = ABORT_STATEMENT FORCE = TRUE"
+        )
+        loaded = sum(int(r[3]) for r in cur.fetchall() if r and str(r[1]).upper() == "LOADED")
+        if expected_rows is not None and loaded != expected_rows:
+            raise RuntimeError(f"Validated {expected_rows:,} rows but loaded {loaded:,}")
+        cur.execute("COMMIT")
+    except Exception:
+        cur.execute("ROLLBACK")
+        raise
+    return loaded

@@ -19,8 +19,11 @@ export function TeamPage() {
   if (roster.error) return <ErrorState error={roster.error} />;
   if (!roster.data) return <Loading />;
   const { team, players, hrLeaders } = roster.data;
-  const hitters = players.filter((p) => p.primaryPosition !== 'P');
-  const pitchers = players.filter((p) => p.primaryPosition === 'P');
+  // Tables follow participation, not position (SR-001): a two-way player, or a position player
+  // who pitched, appears in both.  A player who did not pitch is always in the position-player
+  // table, so pinch-runners and defensive replacements without a plate appearance are kept.
+  const hitters = players.filter((p) => (p.battingGames ?? 0) > 0 || (p.pitchingGames ?? 0) === 0);
+  const pitchers = players.filter((p) => (p.pitchingGames ?? 0) > 0);
   // Future value appears only when the API included it (users with the scouting role).
   const showFv = players.some((p) => 'futureValue' in p);
   const fvColumn: Column<RosterPlayer>[] = showFv
@@ -67,7 +70,7 @@ export function TeamPage() {
         </div>
       )}
 
-      <Card title={`Position players (${hitters.length})`}>
+      <Card title={`Batting (${hitters.length})`}>
         <DataTable<RosterPlayer> dense rows={hitters} rowKey={(p) => p.playerId}
           exportCsv={{ filename: csvFilename('team', team.teamId, team.season, 'batting') }} initialSort={{ key: 'g', dir: 'desc' }}
           columns={[
@@ -86,7 +89,7 @@ export function TeamPage() {
           ]} />
       </Card>
 
-      <Card title={`Pitchers (${pitchers.length})`}>
+      <Card title={`Pitching (${pitchers.length})`}>
         <DataTable<RosterPlayer> dense rows={pitchers} rowKey={(p) => p.playerId}
           exportCsv={{ filename: csvFilename('team', team.teamId, team.season, 'pitching') }} initialSort={{ key: 'ip', dir: 'desc' }}
           columns={[

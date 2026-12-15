@@ -63,6 +63,17 @@ describe('teams', () => {
     assert.ok(found, 'expected at least one franchise with more than one team id');
   });
 
+  test('team roster records batting and pitching participation independently of position', async () => {
+    // SR-001: in the recorded 2025 roster, two position players also pitched.
+    const [team] = (await request(app).get('/api/standings/2025').expect(200)).body;
+    const res = await request(app).get(`/api/teams/${team.teamId}/2025/roster`).expect(200);
+    const players = res.body.players as { primaryPosition: string; battingGames: number | null; pitchingGames: number | null }[];
+    const pitchedNotPitcher = players.filter((p) => p.primaryPosition !== 'P' && (p.pitchingGames ?? 0) > 0);
+    assert.equal(pitchedNotPitcher.length, 2);
+    assert.ok(pitchedNotPitcher.every((p) => (p.battingGames ?? 0) > 0));
+    assert.ok(players.filter((p) => p.primaryPosition === 'P').every((p) => (p.pitchingGames ?? 0) > 0));
+  });
+
   test('team roster lists position players before pitchers', async () => {
     const [team] = (await request(app).get('/api/standings/2025').expect(200)).body;
     const res = await request(app).get(`/api/teams/${team.teamId}/2025/roster`).expect(200);

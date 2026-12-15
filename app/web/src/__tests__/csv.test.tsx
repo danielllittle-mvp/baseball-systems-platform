@@ -190,7 +190,7 @@ test('a team roster export leaves out the restricted FV column', async () => {
   }));
   render(<MemoryRouter initialEntries={['/teams/BAL/2025']}>
     <Routes><Route path="/teams/:teamId/:season" element={<TeamPage />} /></Routes></MemoryRouter>);
-  await screen.findByText(/Position players/);
+  await screen.findByText(/^Batting \(/);
   fireEvent.click(screen.getByRole('button', { name: 'Export CSV' })); // the only one: no pitchers on this roster
   const file = await lastDownload();
   expect(file.name).toBe('team_BAL_2025_batting.csv');

@@ -192,6 +192,16 @@ def test_roster_has_one_primary_position(conn):
     assert dupes == 0
 
 
+def test_two_way_player_counts_as_hitter_and_pitcher(conn):
+    # SR-001: ohtansh01 is a DH by games in 2025 but also pitched 14 games.
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT PRIMARY_POSITION, BATTING_GAMES, PITCHING_GAMES FROM GOLD_STAGING.TEAM_ROSTERS "
+        "WHERE PLAYER_ID = 'ohtansh01' AND SEASON = 2025"
+    )
+    assert cur.fetchone() == ("DH", 158, 14)
+
+
 def test_last_team_follows_the_final_stint_not_the_most_games(conn):
     # alexasc01 pitched 19 games for COL, then 2 for SFN in 2025, his last season (DA-003).
     cur = conn.cursor()

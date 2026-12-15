@@ -1,14 +1,19 @@
 -- {{gold}}.DIM_PLAYER, {{gold}}.TEAM_ROSTERS, {{gold}}.TEAM_SEASON_HR_LEADERS, {{gold}}.SCOUTING_LATEST
 
 -- Primary position per player-team-season = the position with the most games.
+--
+-- Participation is recorded separately from position (SR-001).  The primary position does not
+-- say whether a player batted or pitched: a two-way player is a DH by games but also pitched,
+-- and position players sometimes pitch.  BATTING_GAMES and PITCHING_GAMES say which roster
+-- tables a player belongs in, and a player who did both appears in both.
 CREATE OR REPLACE TABLE {{gold}}.TEAM_ROSTERS AS
 WITH positions AS (
-    SELECT PLAYER_ID, SEASON, TEAM_ID, G_ALL, GS, pos, games
+    SELECT PLAYER_ID, SEASON, TEAM_ID, G_ALL, GS, G_BATTING, pos, games
     FROM SILVER.APPEARANCES
     UNPIVOT (games FOR pos IN (G_P, G_C, G_1B, G_2B, G_3B, G_SS, G_LF, G_CF, G_RF, G_DH))
 ),
 primary_pos AS (
-    SELECT PLAYER_ID, SEASON, TEAM_ID, G_ALL, GS,
+    SELECT PLAYER_ID, SEASON, TEAM_ID, G_ALL, GS, G_BATTING,
            CASE WHEN games = 0 THEN NULL ELSE REPLACE(pos, 'G_', '') END AS PRIMARY_POSITION
     FROM positions
     QUALIFY ROW_NUMBER() OVER (PARTITION BY PLAYER_ID, SEASON, TEAM_ID ORDER BY games DESC, pos) = 1
@@ -22,6 +27,8 @@ SELECT
     pp.PRIMARY_POSITION,
     pp.G_ALL                             AS GAMES,
     pp.GS                                AS GAMES_STARTED,
+    COALESCE(pp.G_BATTING, b.G)          AS BATTING_GAMES,    -- games batted (appearances; batting record if absent)
+    p.G                                  AS PITCHING_GAMES,   -- games pitched, from the pitching record
     b.AB  AS AT_BATS, b.H AS HITS, b.HR AS HOME_RUNS, b.RBI, b.BB AS WALKS, b.SO AS STRIKEOUTS,
     ROUND(b.H / NULLIF(b.AB, 0), 3)      AS BATTING_AVG,
     p.W   AS PITCHING_WINS, p.L AS PITCHING_LOSSES, p.SV AS SAVES,
@@ -32,11 +39,11 @@ SELECT
 FROM primary_pos AS pp
 JOIN SILVER.TEAM_SEASONS AS ts ON ts.SEASON = pp.SEASON AND ts.TEAM_ID = pp.TEAM_ID
 LEFT JOIN SILVER.PEOPLE AS pe  ON pe.PLAYER_ID = pp.PLAYER_ID
-LEFT JOIN (SELECT PLAYER_ID, SEASON, TEAM_ID, SUM(AB) AS AB, SUM(H) AS H, SUM(HR) AS HR, SUM(RBI) AS RBI,
+LEFT JOIN (SELECT PLAYER_ID, SEASON, TEAM_ID, SUM(G) AS G, SUM(AB) AS AB, SUM(H) AS H, SUM(HR) AS HR, SUM(RBI) AS RBI,
                   SUM(BB) AS BB, SUM(SO) AS SO
            FROM SILVER.BATTING GROUP BY PLAYER_ID, SEASON, TEAM_ID) AS b
        ON b.PLAYER_ID = pp.PLAYER_ID AND b.SEASON = pp.SEASON AND b.TEAM_ID = pp.TEAM_ID
-LEFT JOIN (SELECT PLAYER_ID, SEASON, TEAM_ID, SUM(W) AS W, SUM(L) AS L, SUM(SV) AS SV, SUM(IP_OUTS) AS IP_OUTS,
+LEFT JOIN (SELECT PLAYER_ID, SEASON, TEAM_ID, SUM(G) AS G, SUM(W) AS W, SUM(L) AS L, SUM(SV) AS SV, SUM(IP_OUTS) AS IP_OUTS,
                   SUM(ER) AS ER, SUM(SO) AS SO
            FROM SILVER.PITCHING GROUP BY PLAYER_ID, SEASON, TEAM_ID) AS p
        ON p.PLAYER_ID = pp.PLAYER_ID AND p.SEASON = pp.SEASON AND p.TEAM_ID = pp.TEAM_ID;

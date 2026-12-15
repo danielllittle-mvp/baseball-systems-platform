@@ -91,7 +91,8 @@ const typeDefs = /* GraphQL */ `
     roster: [RosterEntry!]!
   }
 
-  type RosterEntry { player: Player!, primaryPosition: String, games: Int!, homeRuns: Int, era: Float }
+  "A player on a team-season roster.  battingGames and pitchingGames record participation independently of position: a two-way player has both."
+  type RosterEntry { player: Player!, primaryPosition: String, games: Int!, battingGames: Int, pitchingGames: Int, homeRuns: Int, era: Float }
 
   type Leader { player: Player!, teams: String!, value: Float! }
 `;

@@ -11,3 +11,4 @@
 | [0007](0007-ai-assistant-uses-tools-not-sql.md) | The AI assistant calls validated tools and never writes SQL | Accepted |
 | [0008](0008-plain-sql-and-python-over-a-framework.md) | Plain SQL and Python for transformations | Accepted |
 | [0009](0009-api-reads-snowflake-directly.md) | The API reads Snowflake directly | Accepted |
+| [0010](0010-authentication-roles-and-scouting-separation.md) | Authentication, roles, and separation of scouting data | Accepted |

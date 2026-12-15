@@ -50,7 +50,8 @@ export interface ScoutingReport {
 export interface PlayerDetail {
   profile: PlayerProfile;
   career: { batting: CareerBatting | null; pitching: CareerPitching | null };
-  scouting: ScoutingReport | null;
+  /** Present only for users with the scouting role; absent otherwise. */
+  scouting?: ScoutingReport | null;
 }
 
 export interface BattingSeason {
@@ -83,7 +84,9 @@ export interface RosterPlayer {
   playerId: string; playerName: string; primaryPosition: string | null; games: number; gamesStarted: number;
   atBats: number | null; hits: number | null; homeRuns: number | null; rbi: number | null; battingAvg: number | null;
   ipOuts: number | null; inningsPitched: number | null; era: number | null; pitchingStrikeouts: number | null; saves: number | null;
-  bats: string | null; throws: string | null; mlbamId: number | null; futureValue: number | null;
+  bats: string | null; throws: string | null; mlbamId: number | null;
+  /** Present only for users with the scouting role. */
+  futureValue?: number | null;
 }
 
 export interface Roster {
@@ -129,7 +132,17 @@ export interface FranchiseSummary {
   firstSeason: number; lastSeason: number; worldSeriesTitles: number; pennants: number;
 }
 
-export interface AppConfig { homeFranchiseId: string | null; assistantEnabled: boolean }
+export type Role = 'viewer' | 'scouting' | 'ops' | 'assistant';
+
+export interface AppConfig {
+  homeFranchiseId: string | null;
+  assistantEnabled: boolean;
+  release: string | null;
+  user: { name: string | null; roles: Role[] };
+}
+
+/** Whether the signed-in user holds a role (the API enforces it either way; the UI only hides). */
+export const can = (config: AppConfig | null, role: Role) => Boolean(config?.user.roles.includes(role));
 
 export interface AssistantAnswer { answer: string; toolCalls: { name: string; input: unknown; ok: boolean }[] }
 

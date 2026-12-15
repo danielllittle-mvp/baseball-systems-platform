@@ -3,6 +3,9 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import { askAssistant } from './assistant/assistant.js';
+import { toolsFor } from './assistant/tools.js';
+import { createAuditLog, type AuditLog } from './audit.js';
+import { authenticate, hasRole, requireRole, type AuthConfig, type TokenVerifier } from './auth.js';
 import type { Cache } from './cache.js';
 import type { DataSource } from './db/types.js';
 import { createGraphQL } from './graphql.js';
@@ -25,6 +28,12 @@ export interface AppOptions {
   logger?: Pick<Console, 'info' | 'error'> | Record<string, never>;
   /** How often to check GOLD.RELEASE for a new release (default one minute). */
   releaseCheckMs?: number;
+  /** Authentication: OIDC token verification in production; mode 'none' only for local use. */
+  auth: { config: AuthConfig; verify?: TokenVerifier | null };
+  /** Connection with the Snowflake scouting role; used only for users with the scouting role. */
+  scoutingDb?: DataSource | null;
+  /** Audit sink; defaults to JSON lines through the logger. */
+  audit?: AuditLog;
 }
 
 export function createApp({
@@ -35,9 +44,14 @@ export function createApp({
   assistant = null,
   logger = console,
   releaseCheckMs = 60_000,
+  auth,
+  scoutingDb = null,
+  audit: auditOption,
 }: AppOptions) {
-  const repo = createRepository(db, cache);
+  const repo = createRepository(db, cache, scoutingDb);
   const log = logger as Partial<Pick<Console, 'info' | 'error'>>;
+  const audit = auditOption ?? createAuditLog((line) => log.info?.(line));
+  const access = (req: Request) => ({ scouting: hasRole(req.user, 'scouting') && scoutingDb !== null });
   const release = createReleaseWatcher({
     db,
     cache,
@@ -54,26 +68,35 @@ export function createApp({
     const started = process.hrtime.bigint();
     res.on('finish', () => {
       const ms = Number(process.hrtime.bigint() - started) / 1e6;
-      log.info?.(JSON.stringify({ method: req.method, path: req.originalUrl, status: res.statusCode, ms }));
+      log.info?.(JSON.stringify({ method: req.method, path: req.originalUrl, status: res.statusCode, ms, user: req.user?.id ?? null }));
     });
     next();
   });
+
+  // Liveness only: no data, no release id, no configuration details, and no authentication.
+  app.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok' });
+  });
+
+  // Everything else requires an authenticated user with at least the viewer role.
+  app.use('/api', authenticate(auth.config, auth.verify ?? null, audit), requireRole('viewer', audit));
 
   // Before serving data, make sure cached responses belong to the live GOLD release.
   app.use('/api', (_req, _res, next) => {
     release.refresh().then(() => next(), next);
   });
 
-  app.get('/api/health', route(async (_req, res) => {
-    await db.query('SELECT 1 AS OK');
-    res.json({ status: 'ok', dataSource: db.name, release: release.current() });
-  }));
-
-  // Runtime configuration for the web app: the optional default club and enabled features.
-  app.get('/api/config', route(async (_req, res) => {
+  // Runtime configuration for the web app: the default club, features, the live release,
+  // and the signed-in user's roles (the web app hides what the user cannot open).
+  app.get('/api/config', route(async (req, res) => {
     const franchises = await repo.activeFranchises();
     const valid = franchises.some((f) => f.franchiseId === homeFranchiseId);
-    res.json({ homeFranchiseId: valid ? homeFranchiseId : null, assistantEnabled: Boolean(assistant) });
+    res.json({
+      homeFranchiseId: valid ? homeFranchiseId : null,
+      assistantEnabled: Boolean(assistant),
+      release: release.current(),
+      user: { name: req.user?.name ?? null, roles: [...(req.user?.roles ?? [])] },
+    });
   }));
 
   app.get('/api/seasons', route(async (_req, res) => { res.json(await repo.seasons()); }));
@@ -84,8 +107,10 @@ export function createApp({
   }));
 
   app.get('/api/players/:playerId', route(async (req, res) => {
-    const player = await repo.player(parse(playerId, req.params.playerId));
+    const id = parse(playerId, req.params.playerId);
+    const player = await repo.player(id, access(req));
     if (!player) throw notFound('Player');
+    if ('scouting' in player) audit({ event: 'scouting_read', user: req.user?.id ?? null, via: 'rest', playerId: id });
     res.json(player);
   }));
 
@@ -108,8 +133,10 @@ export function createApp({
   }));
 
   app.get('/api/teams/:teamId/:season/roster', route(async (req, res) => {
-    const roster = await repo.roster(parse(teamId, req.params.teamId), parse(season, req.params.season));
+    const [team, year] = [parse(teamId, req.params.teamId), parse(season, req.params.season)];
+    const roster = await repo.roster(team, year, access(req));
     if (!roster) throw notFound('Team season');
+    if (access(req).scouting) audit({ event: 'scouting_read', user: req.user?.id ?? null, via: 'rest', teamId: team, season: year });
     res.json(roster);
   }));
 
@@ -123,6 +150,11 @@ export function createApp({
     res.json({ ...params, label: PITCHING_STATS[params.stat].label, rows: await repo.pitchingLeaders(params) });
   }));
 
+  // Operational data: the ops role only, and every read is audited.
+  app.use('/api/ops', requireRole('ops', audit), (req, _res, next) => {
+    audit({ event: 'ops_read', user: req.user?.id ?? null, path: req.originalUrl });
+    next();
+  });
   app.get('/api/ops/summary', route(async (_req, res) => { res.json(await repo.opsSummary()); }));
 
   app.get('/api/ops/id-exceptions', route(async (req, res) => {
@@ -132,15 +164,27 @@ export function createApp({
   // AI assistant: stricter rate limit, because each question costs model tokens.
   app.post(
     '/api/assistant',
+    requireRole('assistant', audit),
     rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: 'draft-7', legacyHeaders: false }),
     route(async (req, res) => {
       if (!assistant) throw new HttpError(503, 'The assistant is not configured (set ANTHROPIC_API_KEY).');
       const { question } = parse(schemas.assistant, req.body);
-      res.json(await askAssistant(assistant.client, assistant.model, repo, question));
+      const user = req.user?.id ?? null;
+      try {
+        const result = await askAssistant(assistant.client, assistant.model, repo, question, {
+          tools: toolsFor(req.user?.roles ?? new Set()),
+          access: access(req),
+        });
+        audit({ event: 'assistant_question', user, question: question.slice(0, 500), tools: result.toolCalls.map((t) => t.name), outcome: 'answered' });
+        res.json(result);
+      } catch (err) {
+        audit({ event: 'assistant_question', user, question: question.slice(0, 500), tools: [], outcome: 'failed' });
+        throw err;
+      }
     }),
   );
 
-  const yoga = createGraphQL(repo);
+  const yoga = createGraphQL(repo, audit);
   app.use(yoga.graphqlEndpoint, yoga);
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));

@@ -2,6 +2,8 @@
 #   docker compose --profile app up --build        API (reads Snowflake GOLD) + web
 #   docker compose --profile platform up --build   SQL Server (legacy source) + Airflow for the pipelines
 # Secrets come from .env (copy .env.example); nothing secret is committed.
+# Every published port is bound to 127.0.0.1, so nothing is reachable from other machines.
+# To expose a service deliberately, change its binding and put authentication in front of it.
 
 services:
   # ------------------------------------------------------------------ application
@@ -10,6 +12,17 @@ services:
     build: ./app/api
     secrets: [snowflake_app_key]
     environment:
+      # Local default: no sign-in, every request acts as a local user with all roles.  The API
+      # allows that only because its port is published on 127.0.0.1 (above).  Set AUTH_MODE=oidc
+      # and the OIDC_* settings to require tokens from your identity provider.
+      AUTH_MODE: ${AUTH_MODE:-none}
+      ALLOW_UNAUTHENTICATED: local-only
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}
+      OIDC_JWKS_URI: ${OIDC_JWKS_URI:-}
+      OIDC_ROLE_CLAIM: ${OIDC_ROLE_CLAIM:-roles}
+      ROLE_MAP: ${ROLE_MAP:-}
+      SNOWFLAKE_SCOUTING_ROLE: ${SNOWFLAKE_SCOUTING_ROLE:-BASEBALL_SCOUTING_READER}
       HOME_FRANCHISE_ID: ${HOME_FRANCHISE_ID:-}
       CORS_ORIGINS: http://localhost:8080
       SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT:-}
@@ -18,7 +31,7 @@ services:
       SNOWFLAKE_DATABASE: ${SNOWFLAKE_DATABASE:-BASEBALL_OPS}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-5}
-    ports: ["4000:4000"]
+    ports: ["127.0.0.1:4000:4000"]   # localhost only
     read_only: true
     tmpfs: ["/tmp"]
     security_opt: ["no-new-privileges:true"]
@@ -27,7 +40,7 @@ services:
     profiles: ["app"]
     build: ./app/web
     depends_on: [api]
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]   # localhost only
 
   # ------------------------------------------------------------------ data platform
   sqlserver:
@@ -38,7 +51,7 @@ services:
       ACCEPT_EULA: "Y"
       MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?set MSSQL_SA_PASSWORD in .env}
       MSSQL_PID: Developer
-    ports: ["1433:1433"]
+    ports: ["127.0.0.1:1433:1433"]   # localhost only
     volumes: [mssql-data:/var/opt/mssql]
     healthcheck:
       test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' || exit 1"]
@@ -67,7 +80,7 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     volumes:
       - ./:/opt/airflow/project
-    ports: ["8081:8080"]
+    ports: ["127.0.0.1:8081:8080"]   # localhost only
 
 volumes:
   mssql-data:

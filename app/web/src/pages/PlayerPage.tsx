@@ -75,6 +75,8 @@ export function PlayerPage() {
           </div>
         </Card>
         <Card title="Identifiers across providers"><PlayerIds p={p} /></Card>
+        {/* The API includes scouting only for users with the scouting role; otherwise the card is not shown. */}
+        {'scouting' in state.data.detail && (
         <Card title="Latest scouting report" actions={scouting?.isSynthetic && <Badge tone="amber">Synthetic data</Badge>}>
           {scouting ? (
             <div className="space-y-2">
@@ -87,6 +89,7 @@ export function PlayerPage() {
             </div>
           ) : <p className="text-sm text-slate-500">No reports on file.</p>}
         </Card>
+        )}
       </div>
 
       <Card

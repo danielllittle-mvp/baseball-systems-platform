@@ -1,14 +1,17 @@
 // Tools the AI assistant may call.  Each one wraps an existing, validated repository
 // query: the model never writes SQL and can only read published GOLD data.
 import { z } from 'zod';
-import type { Repository } from '../repository.js';
+import type { Role } from '../auth.js';
+import type { Access, Repository } from '../repository.js';
 import { franchiseId, playerId, schemas, season, teamId } from '../validation.js';
 
 export interface ToolDef {
   name: string;
   description: string;
   input: z.ZodObject<z.ZodRawShape>;
-  run: (repo: Repository, input: Record<string, unknown>) => Promise<unknown>;
+  /** A role the user must hold for the model to be offered this tool at all. */
+  requires?: Role;
+  run: (repo: Repository, input: Record<string, unknown>, access: Access) => Promise<unknown>;
 }
 
 const MAX_ROWS = 40; // keep tool results small: cheaper, faster, and easier for the model to read
@@ -24,9 +27,10 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'get_player',
-    description: 'Profile, cross-provider ids, career totals, and latest (synthetic) scouting report for a player id.',
+    description:
+      'Profile, cross-provider ids, and career totals for a player id; includes the latest (synthetic) scouting report only for users with scouting access.',
     input: z.object({ player_id: playerId }),
-    run: (repo, i) => repo.player(String(i.player_id)),
+    run: (repo, i, access) => repo.player(String(i.player_id), access),
   },
   {
     name: 'get_player_seasons',
@@ -62,7 +66,7 @@ export const TOOLS: ToolDef[] = [
     name: 'get_team_roster',
     description: 'Roster with primary positions and stat lines for a team id in a season (team ids come from standings).',
     input: z.object({ team_id: teamId, season }),
-    run: (repo, i) => repo.roster(String(i.team_id), Number(i.season)),
+    run: (repo, i, access) => repo.roster(String(i.team_id), Number(i.season), access),
   },
   {
     name: 'get_batting_leaders',
@@ -82,13 +86,19 @@ export const TOOLS: ToolDef[] = [
     name: 'get_data_health',
     description: 'Pipeline runs, data quality results, reconciliation, feed arrivals, and data freshness.',
     input: z.object({}),
+    requires: 'ops',
     run: (repo) => repo.opsSummary(),
   },
 ];
 
+/** The tools a user may use: tools that need a role the user lacks are never offered to the model. */
+export function toolsFor(roles: ReadonlySet<Role>): ToolDef[] {
+  return TOOLS.filter((t) => !t.requires || roles.has(t.requires));
+}
+
 /** JSON Schema for each tool, in the shape the Messages API expects. */
-export function toolSchemas() {
-  return TOOLS.map((t) => ({
+export function toolSchemas(tools: ToolDef[] = TOOLS) {
+  return tools.map((t) => ({
     name: t.name,
     description: t.description,
     input_schema: z.toJSONSchema(t.input, { io: 'input' }) as { type: 'object'; [k: string]: unknown },

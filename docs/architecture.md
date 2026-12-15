@@ -100,8 +100,21 @@ flowchart LR
 * One repository module holds every query.  REST routes, GraphQL resolvers, and the assistant's tools call it, so all three return identical numbers.
 * Input is validated with zod before any query; values are always bound parameters, and the few interpolated tokens (sort columns, limits) come from allow-lists or validated integers.
 * GraphQL resolves nested players through a per-request DataLoader, so a 40-player roster costs one batched lookup.
-* The API connects as a key-pair service user with a role that can only read `GOLD` and `OPS`, on its own X-Small warehouse with a two-minute statement timeout and 60-second auto-suspend.
+* The API connects as a key-pair service user with a role that can read `GOLD` (except scouting) and `OPS`, on its own X-Small warehouse with a two-minute statement timeout and 60-second auto-suspend.  A second connection with the scouting role serves only users with the `scouting` role (see Access control below).
 * Slow-changing queries are cached in the API for up to five minutes, and Snowflake's result cache serves repeated identical queries without warehouse time.  The cache is release-aware: the API reads `GOLD.RELEASE` at most once a minute and clears the cache when the release id changes, so responses never outlive their release by more than a minute.  `/api/health` reports the live release id.  Why the API reads Snowflake directly rather than a separate application database: [decision 0009](decisions/0009-api-reads-snowflake-directly.md).
+
+## Access control
+
+See [decision 0010](decisions/0010-authentication-roles-and-scouting-separation.md).
+
+| Layer | Control |
+|---|---|
+| Network | Every Compose port is published on `127.0.0.1` only.  In Azure, the API has internal ingress and the web app sits behind the platform's sign-in. |
+| Authentication | OpenID Connect access tokens, verified by the API (signature, issuer, audience, expiry).  `/api/health` is the only unauthenticated route and returns nothing but `{"status":"ok"}`. |
+| Roles | `viewer`: statistics, standings, rosters, leaders.  `scouting`: scouting reports and future-value grades.  `ops`: data health and `/api/ops/*`.  `assistant`: the AI assistant.  Enforced on REST routes, GraphQL fields, and assistant tools; the web app hides what the user cannot open. |
+| Scouting in Snowflake | Scouting reports live in the `SCOUTING` schema, and `GOLD.SCOUTING_LATEST` is granted only to `BASEBALL_SCOUTING_READER`.  The API's general connection (`BASEBALL_APP_READER`) cannot read scouting; a second connection with the scouting role serves only users with the `scouting` role.  Analysts do not inherit the scouting role. |
+| Audit | Structured `audit` events on standard output: `auth_failed`, `access_denied`, `scouting_read`, `ops_read`, `assistant_question`.  The request log records the user on every request. |
+| Local development | `AUTH_MODE=none` (all roles) is refused unless the API listens on localhost or its port is published on localhost only. |
 
 ## AI assistant
 

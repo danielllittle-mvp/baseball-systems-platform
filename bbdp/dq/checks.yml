@@ -79,11 +79,11 @@ checks:
 
   - name: scouting_grades_on_20_80_scale
     layer: SILVER
-    table: SILVER.SCOUTING_REPORTS
+    table: SCOUTING.SCOUTING_REPORTS
     severity: ERROR
     description: Scouting grades use the 20-80 scale.
     sql: |
-      SELECT COUNT(*) FROM SILVER.SCOUTING_REPORTS
+      SELECT COUNT(*) FROM SCOUTING.SCOUTING_REPORTS
       WHERE HIT_GRADE NOT BETWEEN 20 AND 80 OR POWER_GRADE NOT BETWEEN 20 AND 80
          OR ARM_GRADE NOT BETWEEN 20 AND 80 OR FUTURE_VALUE NOT BETWEEN 20 AND 80
 

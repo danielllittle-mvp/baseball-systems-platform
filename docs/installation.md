@@ -126,6 +126,7 @@ CREATE USER IF NOT EXISTS BASEBALL_APP_SVC TYPE = SERVICE
   DEFAULT_ROLE = BASEBALL_APP_READER DEFAULT_WAREHOUSE = BASEBALL_APP_WH
   RSA_PUBLIC_KEY = '<contents of app_rsa_key.pub>';
 GRANT ROLE BASEBALL_APP_READER TO USER BASEBALL_APP_SVC;
+GRANT ROLE BASEBALL_SCOUTING_READER TO USER BASEBALL_APP_SVC;   -- used only for users with the scouting role
 ```
 
 ## 11. Run the pipelines
@@ -144,7 +145,7 @@ make rosters publish-rosters   # optional: today's 40-man rosters, published as 
 make app-up                    # API (reads Snowflake GOLD) and web app
 ```
 
-Open http://localhost:8080.  The containers read the API's private key from the path in `SNOWFLAKE_APP_PRIVATE_KEY_PATH` as a Docker secret.  To run outside containers instead: `cd app/api && npm run dev` (http://localhost:4000) and `cd app/web && npm run dev` (http://localhost:5173).
+Open http://localhost:8080.  Locally there is no sign-in: `AUTH_MODE=none` acts as a local user with every role, which the API permits only because Compose publishes its port on `127.0.0.1` (every published port is bound to localhost).  To require sign-in, set `AUTH_MODE=oidc` and the `OIDC_*` settings in `.env` (see `.env.example` and [deploy-azure.md](deploy-azure.md#sign-in-and-roles-microsoft-entra-id)); the API then refuses requests without a valid token from your identity provider.  The containers read the API's private key from the path in `SNOWFLAKE_APP_PRIVATE_KEY_PATH` as a Docker secret.  To run outside containers instead: `cd app/api && npm run dev` (http://localhost:4000) and `cd app/web && npm run dev` (http://localhost:5173).
 
 ## 13. Optional: refresh the API recordings and run the Snowflake tests
 
@@ -159,13 +160,13 @@ make test-snowflake                          # SQL end to end in a transient dat
 make smoke
 ```
 
-Each configured layer is checked and reported as `PASS`, `FAIL`, or `SKIP`, and the command exits with an error if anything failed.  On a complete installation the output looks like:
+With `AUTH_MODE=oidc`, pass an access token: `API_TOKEN=<token> make smoke`.  Each configured layer is checked and reported as `PASS`, `FAIL`, or `SKIP`, and the command exits with an error if anything failed.  On a complete installation the output looks like:
 
 ```
 PASS  seed       8 files, 521,331 rows
 PASS  sqlserver  8 legacy tables match their seed files
 PASS  snowflake  migrations current; GOLD release 20261214T060000 complete
-PASS  api        healthy, release 20261214T060000, latest season 2025
+PASS  api        healthy, release 20261214T060000, latest season 2025, roles: viewer, scouting, ops, assistant
 PASS  web        application page served at http://localhost:8080
 ```
 

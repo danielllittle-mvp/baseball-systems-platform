@@ -33,7 +33,7 @@ after(() => db.close());
 
 test('answers by calling read-only tools and reports each call', async () => {
   const script = scriptedClient([
-    { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'search_players', input: { q: 'butler' } }] },
+    { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'search_players', input: { q: 'henderson' } }] },
     { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't2', name: 'get_player', input: { player_id: 'hendegu01' } }] },
     { stop_reason: 'end_turn', content: [{ type: 'text', text: 'His MLBAM id is 683002.' }] },
   ]);

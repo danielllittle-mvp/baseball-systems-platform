@@ -94,7 +94,9 @@ FROM BRONZE.LAHMAN_APPEARANCES
 WHERE _BATCH_ID = '{{batch_id}}'
 QUALIFY ROW_NUMBER() OVER (PARTITION BY TRIM(PLAYERID), YEARID, TEAMID ORDER BY _SOURCE_ROW DESC) = 1;
 
-CREATE OR REPLACE TABLE SILVER.SCOUTING_REPORTS AS
+-- Scouting reports live in their own schema, readable only by BASEBALL_SCOUTING_READER
+-- (and engineering), so general research access to SILVER does not include them.
+CREATE OR REPLACE TABLE SCOUTING.SCOUTING_REPORTS AS
 SELECT
     REPORT_ID,
     TRIM(PLAYER_ID)                          AS PLAYER_ID,

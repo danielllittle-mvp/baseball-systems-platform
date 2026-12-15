@@ -4,15 +4,18 @@
 
 -- ---------------------------------------------------------------------------
 -- Role hierarchy (functional roles; least privilege)
---   BASEBALL_APP_READER   read GOLD and OPS (the Node.js API's service role)
---   BASEBALL_ANALYST      read SILVER and GOLD (Baseball R&D, analysts)
+--   BASEBALL_APP_READER   read GOLD and OPS, except scouting (the Node.js API's general role)
+--   BASEBALL_SCOUTING_READER read scouting data (SCOUTING schema, GOLD.SCOUTING_LATEST);
+--                         granted separately, not inherited by analysts
+--   BASEBALL_ANALYST      read SILVER and GOLD, except scouting (Baseball R&D, analysts)
 --   BASEBALL_LOADER       write BRONZE and OPS (ingestion jobs)
 --   BASEBALL_TRANSFORMER  read BRONZE, write SILVER, GOLD, OPS (transformation jobs)
 --   BASEBALL_ENGINEER     owns the database; inherits all of the above
 -- ---------------------------------------------------------------------------
 USE ROLE SECURITYADMIN;
 CREATE ROLE IF NOT EXISTS BASEBALL_APP_READER COMMENT = 'Read-only access to GOLD and OPS for applications';
-CREATE ROLE IF NOT EXISTS BASEBALL_ANALYST COMMENT = 'Read access to SILVER and GOLD for analysts and R&D';
+CREATE ROLE IF NOT EXISTS BASEBALL_SCOUTING_READER COMMENT = 'Read access to scouting data only; granted per user or service';
+CREATE ROLE IF NOT EXISTS BASEBALL_ANALYST COMMENT = 'Read access to SILVER and GOLD (except scouting) for analysts and R&D';
 CREATE ROLE IF NOT EXISTS BASEBALL_LOADER COMMENT = 'Ingestion jobs: write BRONZE and OPS';
 CREATE ROLE IF NOT EXISTS BASEBALL_TRANSFORMER COMMENT = 'Transformation jobs: read BRONZE, write SILVER, GOLD, OPS';
 CREATE ROLE IF NOT EXISTS BASEBALL_ENGINEER COMMENT = 'Data engineering: owns the baseball database';
@@ -21,6 +24,7 @@ GRANT ROLE BASEBALL_APP_READER TO ROLE BASEBALL_ANALYST;
 GRANT ROLE BASEBALL_ANALYST TO ROLE BASEBALL_ENGINEER;
 GRANT ROLE BASEBALL_LOADER TO ROLE BASEBALL_ENGINEER;
 GRANT ROLE BASEBALL_TRANSFORMER TO ROLE BASEBALL_ENGINEER;
+GRANT ROLE BASEBALL_SCOUTING_READER TO ROLE BASEBALL_ENGINEER;
 GRANT ROLE BASEBALL_ENGINEER TO ROLE SYSADMIN;
 
 -- ---------------------------------------------------------------------------

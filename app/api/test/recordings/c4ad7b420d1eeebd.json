@@ -1,0 +1,227 @@
+{
+ "sql": "SELECT PLAYER_ID, FUTURE_VALUE FROM GOLD.SCOUTING_LATEST WHERE PLAYER_ID IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+ "binds": [
+  "ramirjo01",
+  "kwanst01",
+  "manzaky01",
+  "martian02",
+  "jonesno01",
+  "schneda04",
+  "ariasga01",
+  "naylobo01",
+  "santaca01",
+  "rocchbr01",
+  "hedgeau01",
+  "noeljh01",
+  "kayfucj01",
+  "thomala02",
+  "wilsowi03",
+  "rodrijo08",
+  "valerge01",
+  "brennwi02",
+  "halpipe01",
+  "nunezdo01",
+  "smithca05",
+  "gaddihu01",
+  "festama01",
+  "junisja01",
+  "herriti01",
+  "claseem01",
+  "cantijo01",
+  "allarko01",
+  "sabroer01",
+  "bibeeta01",
+  "williga01",
+  "allenlo02",
+  "enrigni01",
+  "ceccosl01",
+  "sewalpa01",
+  "ortizlu03",
+  "kentza01",
+  "livelbe01",
+  "messipa01",
+  "hernaca04",
+  "mckentr01",
+  "nikhado01",
+  "waltean01",
+  "boltoco01"
+ ],
+ "rows": [
+  {
+   "playerId": "ramirjo01",
+   "futureValue": 35
+  },
+  {
+   "playerId": "kwanst01",
+   "futureValue": 40
+  },
+  {
+   "playerId": "manzaky01",
+   "futureValue": 45
+  },
+  {
+   "playerId": "martian02",
+   "futureValue": 50
+  },
+  {
+   "playerId": "jonesno01",
+   "futureValue": 50
+  },
+  {
+   "playerId": "schneda04",
+   "futureValue": 45
+  },
+  {
+   "playerId": "ariasga01",
+   "futureValue": 35
+  },
+  {
+   "playerId": "naylobo01",
+   "futureValue": 50
+  },
+  {
+   "playerId": "santaca01",
+   "futureValue": 40
+  },
+  {
+   "playerId": "rocchbr01",
+   "futureValue": 55
+  },
+  {
+   "playerId": "hedgeau01",
+   "futureValue": 40
+  },
+  {
+   "playerId": "noeljh01",
+   "futureValue": 45
+  },
+  {
+   "playerId": "kayfucj01",
+   "futureValue": 45
+  },
+  {
+   "playerId": "thomala02",
+   "futureValue": 50
+  },
+  {
+   "playerId": "wilsowi03",
+   "futureValue": 40
+  },
+  {
+   "playerId": "rodrijo08",
+   "futureValue": 45
+  },
+  {
+   "playerId": "valerge01",
+   "futureValue": 50
+  },
+  {
+   "playerId": "brennwi02",
+   "futureValue": 55
+  },
+  {
+   "playerId": "halpipe01",
+   "futureValue": 50
+  },
+  {
+   "playerId": "nunezdo01",
+   "futureValue": 40
+  },
+  {
+   "playerId": "smithca05",
+   "futureValue": 50
+  },
+  {
+   "playerId": "gaddihu01",
+   "futureValue": 50
+  },
+  {
+   "playerId": "festama01",
+   "futureValue": 45
+  },
+  {
+   "playerId": "junisja01",
+   "futureValue": 45
+  },
+  {
+   "playerId": "herriti01",
+   "futureValue": 45
+  },
+  {
+   "playerId": "claseem01",
+   "futureValue": 50
+  },
+  {
+   "playerId": "cantijo01",
+   "futureValue": 55
+  },
+  {
+   "playerId": "allarko01",
+   "futureValue": 45
+  },
+  {
+   "playerId": "sabroer01",
+   "futureValue": 45
+  },
+  {
+   "playerId": "bibeeta01",
+   "futureValue": 45
+  },
+  {
+   "playerId": "williga01",
+   "futureValue": 45
+  },
+  {
+   "playerId": "allenlo02",
+   "futureValue": 45
+  },
+  {
+   "playerId": "enrigni01",
+   "futureValue": 45
+  },
+  {
+   "playerId": "ceccosl01",
+   "futureValue": 55
+  },
+  {
+   "playerId": "sewalpa01",
+   "futureValue": 50
+  },
+  {
+   "playerId": "ortizlu03",
+   "futureValue": 45
+  },
+  {
+   "playerId": "kentza01",
+   "futureValue": 45
+  },
+  {
+   "playerId": "livelbe01",
+   "futureValue": 45
+  },
+  {
+   "playerId": "messipa01",
+   "futureValue": 45
+  },
+  {
+   "playerId": "hernaca04",
+   "futureValue": 50
+  },
+  {
+   "playerId": "mckentr01",
+   "futureValue": 35
+  },
+  {
+   "playerId": "nikhado01",
+   "futureValue": 50
+  },
+  {
+   "playerId": "waltean01",
+   "futureValue": 50
+  },
+  {
+   "playerId": "boltoco01",
+   "futureValue": 45
+  }
+ ]
+}

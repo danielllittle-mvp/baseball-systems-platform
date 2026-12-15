@@ -19,8 +19,9 @@ It uses real public data: every MLB season from 1871 through 2025 (the Lahman Ba
 | Snowflake operations | Least-privilege role hierarchy, future grants, managed-access schemas, workload-sized warehouses with auto-suspend and timeouts (including a separate, short-timeout warehouse for application reads), a resource monitor, and query-tuning and cost queries |
 | Infrastructure as code | Account objects and versioned schema migrations applied by script, with checksums that refuse edits to applied migrations |
 | Application | Node.js/TypeScript API (REST and GraphQL with DataLoader batching) reading Snowflake gold with a read-only role and a response cache, React/TypeScript front end with Tailwind CSS and D3 visualizations |
+| Access control | OpenID Connect sign-in verified by the API, four roles (viewer, scouting, ops, assistant) enforced on REST, GraphQL, and assistant tools, scouting separated in Snowflake by role, structured audit events, and localhost-only port bindings for local use |
 | AI feature | Claude tool use over the API's own validated, read-only queries; every lookup is shown with the answer |
-| Engineering practice | About 80 automated tests, CI for every layer, containers, and architecture decision records |
+| Engineering practice | About 100 automated tests, CI for every layer, containers, and architecture decision records |
 
 ## Architecture
 
@@ -94,6 +95,7 @@ The first five commands were verified from a clean clone on Python 3.11, 3.12, a
 | Setting | Purpose |
 |---|---|
 | `SNOWFLAKE_APP_USER`, `SNOWFLAKE_APP_PRIVATE_KEY_PATH` | The API's service user (key pair) with the read-only `BASEBALL_APP_READER` role on the `BASEBALL_APP_WH` warehouse |
+| `AUTH_MODE`, `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URI` | `oidc` requires sign-in tokens from your identity provider; `none` (local only) is refused unless the API is bound to localhost.  See [decision 0010](docs/decisions/0010-authentication-roles-and-scouting-separation.md). |
 | `HOME_FRANCHISE_ID` | Optional default club for the application.  Any franchise id from `/api/franchises`; viewers can also choose a club in the header. |
 | `ANTHROPIC_API_KEY` | Optional.  Enables the AI assistant; without it the rest of the application is unaffected. |
 | `ALERT_SLACK_WEBHOOK_URL` | Optional.  Pipeline and data quality alerts; alerts are always logged. |

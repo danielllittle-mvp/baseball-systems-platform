@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { api, type AppConfig, type FranchiseSummary } from './api';
+import { ApiError, api, type AppConfig, type FranchiseSummary } from './api';
 
 const STORAGE_KEY = 'baseball-ops.home-club';
 
@@ -8,10 +8,12 @@ interface ClubState {
   homeClub: FranchiseSummary | null;
   franchises: FranchiseSummary[];
   config: AppConfig | null;
+  /** 401: not signed in; 403: signed in without the viewer role; null: fine. */
+  accessError: 401 | 403 | null;
   setHomeClub: (franchiseId: string | null) => void;
 }
 
-const ClubContext = createContext<ClubState>({ homeClub: null, franchises: [], config: null, setHomeClub: () => {} });
+const ClubContext = createContext<ClubState>({ homeClub: null, franchises: [], config: null, accessError: null, setHomeClub: () => {} });
 
 function readStored(): string | null {
   try {
@@ -25,6 +27,7 @@ function readStored(): string | null {
 export function ClubProvider({ children }: { children: ReactNode }) {
   const [franchises, setFranchises] = useState<FranchiseSummary[]>([]);
   const [config, setConfig] = useState<AppConfig | null>(null);
+  const [accessError, setAccessError] = useState<401 | 403 | null>(null);
   const [selected, setSelected] = useState<string | null>(readStored());
 
   useEffect(() => {
@@ -34,7 +37,10 @@ export function ClubProvider({ children }: { children: ReactNode }) {
         setFranchises(list);
         setSelected((current) => current ?? cfg.homeFranchiseId);
       })
-      .catch(() => setConfig({ homeFranchiseId: null, assistantEnabled: false }));
+      .catch((err: unknown) => {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) setAccessError(err.status);
+        setConfig({ homeFranchiseId: null, assistantEnabled: false, release: null, user: { name: null, roles: [] } });
+      });
   }, []);
 
   const setHomeClub = (franchiseId: string | null) => {
@@ -48,7 +54,9 @@ export function ClubProvider({ children }: { children: ReactNode }) {
   };
 
   const homeClub = franchises.find((f) => f.franchiseId === selected) ?? null;
-  return <ClubContext.Provider value={{ homeClub, franchises, config, setHomeClub }}>{children}</ClubContext.Provider>;
+  return (
+    <ClubContext.Provider value={{ homeClub, franchises, config, accessError, setHomeClub }}>{children}</ClubContext.Provider>
+  );
 }
 
 export const useClub = () => useContext(ClubContext);

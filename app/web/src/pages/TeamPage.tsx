@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { DataTable } from '../components/DataTable';
+import { DataTable, type Column } from '../components/DataTable';
 import { Badge, Card, ErrorState, Loading, Select, Stat } from '../components/ui';
 import { api, type RosterPlayer } from '../lib/api';
 import { fixed, innings, int, rate, record, signed } from '../lib/format';
@@ -20,6 +20,11 @@ export function TeamPage() {
   const { team, players, hrLeaders } = roster.data;
   const hitters = players.filter((p) => p.primaryPosition !== 'P');
   const pitchers = players.filter((p) => p.primaryPosition === 'P');
+  // Future value appears only when the API included it (users with the scouting role).
+  const showFv = players.some((p) => 'futureValue' in p);
+  const fvColumn: Column<RosterPlayer>[] = showFv
+    ? [{ key: 'fv', header: 'FV*', value: (p) => p.futureValue ?? null, align: 'right', title: 'Future value, synthetic scouting data' }]
+    : [];
 
   return (
     <div className="space-y-6">
@@ -73,7 +78,7 @@ export function TeamPage() {
             { key: 'hr', header: 'HR', value: (p) => p.homeRuns, align: 'right' },
             { key: 'rbi', header: 'RBI', value: (p) => p.rbi, align: 'right' },
             { key: 'avg', header: 'AVG', value: (p) => p.battingAvg, render: (p) => rate(p.battingAvg), align: 'right' },
-            { key: 'fv', header: 'FV*', value: (p) => p.futureValue, align: 'right', title: 'Future value, synthetic scouting data' },
+            ...fvColumn,
           ]} />
       </Card>
 
@@ -89,9 +94,9 @@ export function TeamPage() {
             { key: 'era', header: 'ERA', value: (p) => p.era, render: (p) => fixed(p.era), align: 'right' },
             { key: 'so', header: 'SO', value: (p) => p.pitchingStrikeouts, align: 'right' },
             { key: 'sv', header: 'SV', value: (p) => p.saves, align: 'right' },
-            { key: 'fv', header: 'FV*', value: (p) => p.futureValue, align: 'right', title: 'Future value, synthetic scouting data' },
+            ...fvColumn,
           ]} />
-        <p className="mt-2 text-xs text-slate-500">* FV comes from synthetic demonstration scouting reports.</p>
+        {showFv && <p className="mt-2 text-xs text-slate-500">* FV comes from synthetic demonstration scouting reports.</p>}
       </Card>
     </div>
   );

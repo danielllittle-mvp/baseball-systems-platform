@@ -77,5 +77,8 @@ The file failed validation (header, blank keys, non-numeric ids, or a volume dro
 ## Access and secrets
 
 * Pipelines authenticate with key pairs; private keys live in the secret store, never in the repository.
-* The API uses a service user with `BASEBALL_APP_READER` only.
+* The API uses a service user with two Snowflake roles: `BASEBALL_APP_READER` for general data and `BASEBALL_SCOUTING_READER`, used only for users with the `scouting` application role.
+* Application access is granted in the identity provider (app roles `viewer`, `scouting`, `ops`, `assistant`), not in the API.  Review role assignments with the quarterly access review.
+* Audit events (`"type":"audit"` in the API's log): `auth_failed`, `access_denied`, `scouting_read`, `ops_read`, `assistant_question`.  A burst of `auth_failed` from one address, or `access_denied` for `scouting`, is worth a look.
+* After upgrading to migration V008, re-run `python -m bbdp.migrate account` (it creates `BASEBALL_SCOUTING_READER`) before `python -m bbdp.migrate up`, then publish a release so the new per-table grants apply.
 * Quarterly: run `snowflake/ops/access_review.sql` and rotate keys.

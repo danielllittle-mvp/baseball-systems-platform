@@ -20,6 +20,7 @@ class FakeSnowflake:
     def __init__(self, fail_on: str | None = None):
         self.schemas: dict[str, dict[str, str | None]] = {"GOLD": {}, "GOLD_STAGING": {}}  # table -> release id
         self.readable: dict[str, bool] = {"GOLD": True, "GOLD_STAGING": False}
+        self.table_grants: dict[tuple[str, str], set[str]] = {}  # (schema, table) -> roles
         self.statements: list[str] = []
         self.fail_on = fail_on
         self._rows: list[tuple] = []
@@ -52,8 +53,9 @@ class FakeSnowflake:
             self.schemas[m.group(1)][m.group(2)] = m.group(3)
         elif m := re.match(r"CREATE OR REPLACE TABLE (\w+)\.(\w+) AS", s):
             self.schemas[m.group(1)][m.group(2)] = "built"
-        elif m := re.match(r"GRANT SELECT ON ALL TABLES IN SCHEMA (\w+)", s):
+        elif m := re.match(r"GRANT SELECT ON TABLE (\w+)\.(\w+) TO ROLE (\w+)", s):
             self.readable[m.group(1)] = True
+            self.table_grants.setdefault((m.group(1), m.group(2)), set()).add(m.group(3))
         elif m := re.match(r"REVOKE SELECT ON ALL TABLES IN SCHEMA (\w+)", s):
             self.readable[m.group(1)] = False
         elif m := re.match(r"ALTER SCHEMA (\w+) SWAP WITH (\w+)", s):
@@ -87,7 +89,7 @@ def test_publish_swaps_a_complete_checked_release_in_one_operation():
     assert swaps == ["ALTER SCHEMA GOLD_STAGING SWAP WITH GOLD"]  # one switch, no per-table replacement
     assert not any(re.match(r"CREATE OR REPLACE TABLE GOLD\.", s) for s in conn.statements)
     # read access is granted to the candidate before the swap; the replaced release is then locked
-    grant = conn.statements.index("GRANT SELECT ON ALL TABLES IN SCHEMA GOLD_STAGING TO ROLE BASEBALL_APP_READER")
+    grant = conn.statements.index("GRANT SELECT ON TABLE GOLD_STAGING.TEAM_SEASON_SUMMARY TO ROLE BASEBALL_APP_READER")
     assert grant < conn.statements.index(swaps[0])
     assert conn.readable == {"GOLD": True, "GOLD_STAGING": False}
     assert conn.schemas["GOLD_STAGING"]["RELEASE"] == "20261213T060000"  # previous release kept
@@ -155,3 +157,14 @@ def test_partial_refresh_requires_a_published_release():
     conn = FakeSnowflake()
     with pytest.raises(transform.ReleaseError, match="run a full build"):
         transform.candidate_from_published(conn)
+
+
+def test_scouting_is_granted_only_to_the_scouting_role():
+    conn = FakeSnowflake()
+    built_candidate(conn)
+    transform.publish_release(conn, "20261214T060000")
+    grants = conn.table_grants
+    assert grants[("GOLD_STAGING", "SCOUTING_LATEST")] == {"BASEBALL_SCOUTING_READER"}
+    assert grants[("GOLD_STAGING", "PLAYER_SEASON_BATTING")] == {"BASEBALL_APP_READER"}
+    assert grants[("GOLD_STAGING", "RELEASE")] == {"BASEBALL_APP_READER"}
+    assert all(roles == {"BASEBALL_APP_READER"} for (_, table), roles in grants.items() if table != "SCOUTING_LATEST")

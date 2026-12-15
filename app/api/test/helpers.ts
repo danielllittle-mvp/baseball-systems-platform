@@ -14,6 +14,15 @@ export function testSource(): DataSource {
 
 export async function testApp(options: Partial<AppOptions> = {}): Promise<{ app: ReturnType<typeof createApp>; db: DataSource }> {
   const db = testSource();
-  const app = createApp({ db, cache: createCache({ ttlMs: 0 }), logger: {}, ...options });
+  // Local mode (all roles) unless a test supplies its own authentication; scouting reads use
+  // the same recorded source, standing in for the separate Snowflake scouting connection.
+  const app = createApp({
+    db,
+    cache: createCache({ ttlMs: 0 }),
+    logger: {},
+    auth: { config: { mode: 'none', roleClaim: 'roles', roleMap: {} } },
+    scoutingDb: db,
+    ...options,
+  });
   return { app, db };
 }

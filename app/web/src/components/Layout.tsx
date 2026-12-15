@@ -1,16 +1,20 @@
 import { NavLink, Outlet } from 'react-router-dom';
+import { can } from '../lib/api';
 import { useClub } from '../lib/club';
 
+// Where the sign-in proxy starts a sign-in (Azure Container Apps authentication by default).
+const SIGN_IN_URL = import.meta.env.VITE_SIGN_IN_URL ?? '/.auth/login/aad?post_login_redirect_uri=/';
+
 export function Layout() {
-  const { homeClub, franchises, config, setHomeClub } = useClub();
+  const { homeClub, franchises, config, accessError, setHomeClub } = useClub();
   const links = [
     { to: '/', label: 'Overview', end: true },
     { to: '/players', label: 'Players' },
     { to: '/standings', label: 'Standings' },
     { to: homeClub ? `/franchises/${homeClub.franchiseId}` : '/franchises', label: homeClub ? 'My club' : 'Clubs' },
     { to: '/leaders', label: 'Leaders' },
-    { to: '/ask', label: 'Ask the data' },
-    { to: '/data-health', label: 'Data health' },
+    ...(can(config, 'assistant') ? [{ to: '/ask', label: 'Ask the data' }] : []),
+    ...(can(config, 'ops') ? [{ to: '/data-health', label: 'Data health' }] : []),
   ];
 
   return (
@@ -50,10 +54,22 @@ export function Layout() {
               ))}
             </select>
           </label>
+          {config?.user.name && <span className="text-xs text-white/80" title={config.user.roles.join(', ')}>{config.user.name}</span>}
         </div>
       </header>
       <main className="mx-auto max-w-7xl px-4 py-6">
-        <Outlet />
+        {accessError === 401 ? (
+          <div role="alert" className="rounded border border-amber-300 bg-amber-50 p-4 text-sm">
+            Sign-in is required.  <a className="font-semibold text-field underline" href={SIGN_IN_URL}>Sign in</a> with your
+            organization account to continue.
+          </div>
+        ) : accessError === 403 ? (
+          <div role="alert" className="rounded border border-amber-300 bg-amber-50 p-4 text-sm">
+            Your account is signed in but does not have access to this application.  Ask an administrator for the viewer role.
+          </div>
+        ) : (
+          <Outlet />
+        )}
       </main>
       <footer className="mx-auto max-w-7xl px-4 pb-8 text-xs text-slate-500">
         Data: Lahman Baseball Database and Chadwick Bureau register (public).  Scouting reports are synthetic demonstration

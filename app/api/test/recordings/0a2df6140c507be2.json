@@ -1,5 +1,5 @@
 {
- "sql": "SELECT r.*, d.BATS, d.THROWS, d.MLBAM_ID, s.FUTURE_VALUE FROM GOLD.TEAM_ROSTERS r LEFT JOIN GOLD.DIM_PLAYER d ON d.PLAYER_ID = r.PLAYER_ID LEFT JOIN GOLD.SCOUTING_LATEST s ON s.PLAYER_ID = r.PLAYER_ID WHERE r.TEAM_ID = ? AND r.SEASON = ? ORDER BY CASE WHEN r.PRIMARY_POSITION = 'P' THEN 1 ELSE 0 END, r.GAMES DESC",
+ "sql": "SELECT r.*, d.BATS, d.THROWS, d.MLBAM_ID FROM GOLD.TEAM_ROSTERS r LEFT JOIN GOLD.DIM_PLAYER d ON d.PLAYER_ID = r.PLAYER_ID WHERE r.TEAM_ID = ? AND r.SEASON = ? ORDER BY CASE WHEN r.PRIMARY_POSITION = 'P' THEN 1 ELSE 0 END, r.GAMES DESC",
  "binds": [
   "CLE",
   2025
@@ -30,8 +30,7 @@
    "pitchingStrikeouts": null,
    "bats": "B",
    "throws": "R",
-   "mlbamId": 608070,
-   "futureValue": 35
+   "mlbamId": 608070
   },
   {
    "season": 2025,
@@ -58,8 +57,7 @@
    "pitchingStrikeouts": null,
    "bats": "L",
    "throws": "L",
-   "mlbamId": 680757,
-   "futureValue": 40
+   "mlbamId": 680757
   },
   {
    "season": 2025,
@@ -86,15 +84,14 @@
    "pitchingStrikeouts": null,
    "bats": "L",
    "throws": "R",
-   "mlbamId": 700932,
-   "futureValue": 45
+   "mlbamId": 700932
   },
   {
    "season": 2025,
    "teamId": "CLE",
    "franchiseId": "CLE",
    "playerId": "martian02",
-   "playerName": "Angel Mart\u00ednez",
+   "playerName": "Angel Martínez",
    "primaryPosition": "CF",
    "games": 139,
    "gamesStarted": 113,
@@ -114,8 +111,7 @@
    "pitchingStrikeouts": null,
    "bats": "B",
    "throws": "R",
-   "mlbamId": 682657,
-   "futureValue": 50
+   "mlbamId": 682657
   },
   {
    "season": 2025,
@@ -142,8 +138,7 @@
    "pitchingStrikeouts": null,
    "bats": "L",
    "throws": "R",
-   "mlbamId": 666134,
-   "futureValue": 50
+   "mlbamId": 666134
   },
   {
    "season": 2025,
@@ -170,8 +165,7 @@
    "pitchingStrikeouts": null,
    "bats": "L",
    "throws": "R",
-   "mlbamId": 682177,
-   "futureValue": 45
+   "mlbamId": 682177
   },
   {
    "season": 2025,
@@ -198,8 +192,7 @@
    "pitchingStrikeouts": null,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 672356,
-   "futureValue": 35
+   "mlbamId": 672356
   },
   {
    "season": 2025,
@@ -226,8 +219,7 @@
    "pitchingStrikeouts": null,
    "bats": "L",
    "throws": "R",
-   "mlbamId": 666310,
-   "futureValue": 50
+   "mlbamId": 666310
   },
   {
    "season": 2025,
@@ -254,8 +246,7 @@
    "pitchingStrikeouts": null,
    "bats": "B",
    "throws": "R",
-   "mlbamId": 467793,
-   "futureValue": 40
+   "mlbamId": 467793
   },
   {
    "season": 2025,
@@ -282,8 +273,7 @@
    "pitchingStrikeouts": null,
    "bats": "B",
    "throws": "R",
-   "mlbamId": 677587,
-   "futureValue": 55
+   "mlbamId": 677587
   },
   {
    "season": 2025,
@@ -305,13 +295,12 @@
    "pitchingLosses": 0,
    "saves": 0,
    "ipOuts": 9,
-   "inningsPitched": 3.0,
+   "inningsPitched": 3,
    "era": 6,
    "pitchingStrikeouts": 1,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 595978,
-   "futureValue": 40
+   "mlbamId": 595978
   },
   {
    "season": 2025,
@@ -338,8 +327,7 @@
    "pitchingStrikeouts": null,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 678877,
-   "futureValue": 45
+   "mlbamId": 678877
   },
   {
    "season": 2025,
@@ -366,8 +354,7 @@
    "pitchingStrikeouts": null,
    "bats": "L",
    "throws": "L",
-   "mlbamId": 692216,
-   "futureValue": 45
+   "mlbamId": 692216
   },
   {
    "season": 2025,
@@ -394,8 +381,7 @@
    "pitchingStrikeouts": null,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 657041,
-   "futureValue": 50
+   "mlbamId": 657041
   },
   {
    "season": 2025,
@@ -417,20 +403,19 @@
    "pitchingLosses": 0,
    "saves": 0,
    "ipOuts": 6,
-   "inningsPitched": 2.0,
+   "inningsPitched": 2,
    "era": 9,
    "pitchingStrikeouts": 0,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 669717,
-   "futureValue": 40
+   "mlbamId": 669717
   },
   {
    "season": 2025,
    "teamId": "CLE",
    "franchiseId": "CLE",
    "playerId": "rodrijo08",
-   "playerName": "Johnathan Rodr\u00edguez",
+   "playerName": "Johnathan Rodríguez",
    "primaryPosition": "RF",
    "games": 31,
    "gamesStarted": 21,
@@ -450,8 +435,7 @@
    "pitchingStrikeouts": null,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 671286,
-   "futureValue": 45
+   "mlbamId": 671286
   },
   {
    "season": 2025,
@@ -478,8 +462,7 @@
    "pitchingStrikeouts": null,
    "bats": "L",
    "throws": "L",
-   "mlbamId": 671655,
-   "futureValue": 50
+   "mlbamId": 671655
   },
   {
    "season": 2025,
@@ -506,8 +489,7 @@
    "pitchingStrikeouts": null,
    "bats": "L",
    "throws": "L",
-   "mlbamId": 686823,
-   "futureValue": 55
+   "mlbamId": 686823
   },
   {
    "season": 2025,
@@ -534,8 +516,7 @@
    "pitchingStrikeouts": null,
    "bats": "L",
    "throws": "R",
-   "mlbamId": 690984,
-   "futureValue": 50
+   "mlbamId": 690984
   },
   {
    "season": 2025,
@@ -562,8 +543,7 @@
    "pitchingStrikeouts": null,
    "bats": "L",
    "throws": "R",
-   "mlbamId": 624513,
-   "futureValue": 40
+   "mlbamId": 624513
   },
   {
    "season": 2025,
@@ -590,8 +570,7 @@
    "pitchingStrikeouts": 104,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 671922,
-   "futureValue": 50
+   "mlbamId": 671922
   },
   {
    "season": 2025,
@@ -618,8 +597,7 @@
    "pitchingStrikeouts": 73,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 683769,
-   "futureValue": 50
+   "mlbamId": 683769
   },
   {
    "season": 2025,
@@ -646,8 +624,7 @@
    "pitchingStrikeouts": 56,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 670036,
-   "futureValue": 45
+   "mlbamId": 670036
   },
   {
    "season": 2025,
@@ -674,8 +651,7 @@
    "pitchingStrikeouts": 55,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 596001,
-   "futureValue": 45
+   "mlbamId": 596001
   },
   {
    "season": 2025,
@@ -702,8 +678,7 @@
    "pitchingStrikeouts": 45,
    "bats": "L",
    "throws": "L",
-   "mlbamId": 682120,
-   "futureValue": 45
+   "mlbamId": 682120
   },
   {
    "season": 2025,
@@ -730,8 +705,7 @@
    "pitchingStrikeouts": 47,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 661403,
-   "futureValue": 50
+   "mlbamId": 661403
   },
   {
    "season": 2025,
@@ -758,8 +732,7 @@
    "pitchingStrikeouts": 108,
    "bats": "L",
    "throws": "L",
-   "mlbamId": 676282,
-   "futureValue": 55
+   "mlbamId": 676282
   },
   {
    "season": 2025,
@@ -781,13 +754,12 @@
    "pitchingLosses": 2,
    "saves": 0,
    "ipOuts": 195,
-   "inningsPitched": 65.0,
+   "inningsPitched": 65,
    "era": 2.63,
    "pitchingStrikeouts": 42,
    "bats": "L",
    "throws": "L",
-   "mlbamId": 663465,
-   "futureValue": 45
+   "mlbamId": 663465
   },
   {
    "season": 2025,
@@ -814,8 +786,7 @@
    "pitchingStrikeouts": 42,
    "bats": "R",
    "throws": "L",
-   "mlbamId": 681870,
-   "futureValue": 45
+   "mlbamId": 681870
   },
   {
    "season": 2025,
@@ -842,8 +813,7 @@
    "pitchingStrikeouts": 162,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 676440,
-   "futureValue": 45
+   "mlbamId": 676440
   },
   {
    "season": 2025,
@@ -870,8 +840,7 @@
    "pitchingStrikeouts": 173,
    "bats": "L",
    "throws": "R",
-   "mlbamId": 668909,
-   "futureValue": 45
+   "mlbamId": 668909
   },
   {
    "season": 2025,
@@ -898,8 +867,7 @@
    "pitchingStrikeouts": 122,
    "bats": "R",
    "throws": "L",
-   "mlbamId": 671106,
-   "futureValue": 45
+   "mlbamId": 671106
   },
   {
    "season": 2025,
@@ -921,13 +889,12 @@
    "pitchingLosses": 1,
    "saves": 1,
    "ipOuts": 93,
-   "inningsPitched": 31.0,
+   "inningsPitched": 31,
    "era": 2.03,
    "pitchingStrikeouts": 30,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 663671,
-   "futureValue": 45
+   "mlbamId": 663671
   },
   {
    "season": 2025,
@@ -949,13 +916,12 @@
    "pitchingLosses": 7,
    "saves": 0,
    "ipOuts": 396,
-   "inningsPitched": 132.0,
+   "inningsPitched": 132,
    "era": 4.3,
    "pitchingStrikeouts": 109,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 677944,
-   "futureValue": 55
+   "mlbamId": 677944
   },
   {
    "season": 2025,
@@ -982,8 +948,7 @@
    "pitchingStrikeouts": 18,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 623149,
-   "futureValue": 50
+   "mlbamId": 623149
   },
   {
    "season": 2025,
@@ -1010,8 +975,7 @@
    "pitchingStrikeouts": 96,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 682847,
-   "futureValue": 45
+   "mlbamId": 682847
   },
   {
    "season": 2025,
@@ -1038,8 +1002,7 @@
    "pitchingStrikeouts": 16,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 687849,
-   "futureValue": 45
+   "mlbamId": 687849
   },
   {
    "season": 2025,
@@ -1066,8 +1029,7 @@
    "pitchingStrikeouts": 29,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 594902,
-   "futureValue": 45
+   "mlbamId": 594902
   },
   {
    "season": 2025,
@@ -1094,8 +1056,7 @@
    "pitchingStrikeouts": 38,
    "bats": "L",
    "throws": "L",
-   "mlbamId": 800048,
-   "futureValue": 45
+   "mlbamId": 800048
   },
   {
    "season": 2025,
@@ -1117,13 +1078,12 @@
    "pitchingLosses": 0,
    "saves": 0,
    "ipOuts": 21,
-   "inningsPitched": 7.0,
+   "inningsPitched": 7,
    "era": 3.86,
    "pitchingStrikeouts": 3,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 672578,
-   "futureValue": 50
+   "mlbamId": 672578
   },
   {
    "season": 2025,
@@ -1150,8 +1110,7 @@
    "pitchingStrikeouts": 4,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 663474,
-   "futureValue": 35
+   "mlbamId": 663474
   },
   {
    "season": 2025,
@@ -1173,13 +1132,12 @@
    "pitchingLosses": 1,
    "saves": 0,
    "ipOuts": 12,
-   "inningsPitched": 4.0,
+   "inningsPitched": 4,
    "era": 13.5,
    "pitchingStrikeouts": 5,
    "bats": "L",
    "throws": "L",
-   "mlbamId": 680951,
-   "futureValue": 50
+   "mlbamId": 680951
   },
   {
    "season": 2025,
@@ -1206,8 +1164,7 @@
    "pitchingStrikeouts": 2,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 689958,
-   "futureValue": 50
+   "mlbamId": 689958
   },
   {
    "season": 2025,
@@ -1229,13 +1186,12 @@
    "pitchingLosses": 0,
    "saves": 0,
    "ipOuts": 6,
-   "inningsPitched": 2.0,
+   "inningsPitched": 2,
    "era": 13.5,
    "pitchingStrikeouts": 1,
    "bats": "R",
    "throws": "R",
-   "mlbamId": 675989,
-   "futureValue": 45
+   "mlbamId": 675989
   }
  ]
 }

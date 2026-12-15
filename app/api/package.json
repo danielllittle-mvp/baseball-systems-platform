@@ -11,7 +11,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
-    "dev": "tsx watch src/server.ts",
+    "dev": "AUTH_MODE=none tsx watch src/server.ts",
     "test": "node --import tsx --test test/*.test.ts",
     "typecheck": "tsc -p tsconfig.test.json",
     "lint": "eslint src test",
@@ -27,6 +27,7 @@
     "graphql": "^17.1.0",
     "graphql-yoga": "^6.2.0",
     "helmet": "^9.0.0",
+    "jose": "^6.3.1",
     "lru-cache": "^11.6.0",
     "snowflake-sdk": "^3.5.0",
     "zod": "^4.6.7"

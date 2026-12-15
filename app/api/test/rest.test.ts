@@ -115,6 +115,6 @@ describe('configuration and data health', () => {
 
   test('health check reports the data source', async () => {
     const res = await request(app).get('/api/health').expect(200);
-    assert.deepEqual(res.body, { status: 'ok', dataSource: db.name, release: '20261214T120000' });
+    assert.deepEqual(res.body, { status: 'ok' }); // liveness only: no data source, release, or configuration
   });
 });

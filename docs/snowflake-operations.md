@@ -4,8 +4,9 @@
 
 | Role | Can do | Used by |
 |---|---|---|
-| `BASEBALL_APP_READER` | Read `GOLD` and `OPS` | API service user |
-| `BASEBALL_ANALYST` | Read `SILVER` and `GOLD` (inherits app reader) | Analysts, research and development |
+| `BASEBALL_APP_READER` | Read `GOLD` (except scouting) and `OPS` | API service user, general connection |
+| `BASEBALL_SCOUTING_READER` | Read the `SCOUTING` schema and `GOLD.SCOUTING_LATEST`; not inherited by analysts | API service user's scouting connection; individual scouting staff |
+| `BASEBALL_ANALYST` | Read `SILVER` and `GOLD`, except scouting (inherits app reader) | Analysts, research and development |
 | `BASEBALL_LOADER` | Write `BRONZE` and `OPS`, use the landing stage | Ingestion service user |
 | `BASEBALL_TRANSFORMER` | Read `BRONZE`; build `SILVER` and `GOLD_STAGING`; owns `GOLD` and `GOLD_STAGING` so it can publish releases by schema swap; write `OPS` | Transformation service user |
 | `BASEBALL_ENGINEER` | Owns the database; inherits all of the above; can create the transient CI test database | Data engineers, CI |

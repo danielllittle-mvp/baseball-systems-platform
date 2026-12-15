@@ -7,7 +7,8 @@
 //  * The response lists every tool call, so a user can see where each number came from.
 import type Anthropic from '@anthropic-ai/sdk';
 import type { Repository } from '../repository.js';
-import { TOOLS, toolSchemas } from './tools.js';
+import { GENERAL_ACCESS, type Access } from '../repository.js';
+import { TOOLS, toolSchemas, type ToolDef } from './tools.js';
 
 export const MAX_TOOL_ROUNDS = 6;
 
@@ -30,10 +31,11 @@ export async function askAssistant(
   model: string,
   repo: Repository,
   question: string,
+  permitted: { tools: ToolDef[]; access: Access } = { tools: TOOLS, access: GENERAL_ACCESS },
 ): Promise<AssistantResult> {
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: question }];
   const toolCalls: AssistantResult['toolCalls'] = [];
-  const tools = toolSchemas();
+  const tools = toolSchemas(permitted.tools);
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
     const response = await client.messages.create({
@@ -56,7 +58,7 @@ export async function askAssistant(
     messages.push({ role: 'assistant', content: response.content });
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const use of uses) {
-      const tool = TOOLS.find((t) => t.name === use.name);
+      const tool = permitted.tools.find((t) => t.name === use.name); // a tool not offered is refused
       const parsed = tool?.input.safeParse(use.input);
       if (!tool || !parsed?.success) {
         toolCalls.push({ name: use.name, input: use.input, ok: false });
@@ -69,7 +71,7 @@ export async function askAssistant(
         continue;
       }
       try {
-        const data = await tool.run(repo, parsed.data);
+        const data = await tool.run(repo, parsed.data, permitted.access);
         toolCalls.push({ name: use.name, input: parsed.data, ok: true });
         results.push({ type: 'tool_result', tool_use_id: use.id, content: JSON.stringify(data ?? null) });
       } catch {

@@ -2,7 +2,11 @@
 // per-request DataLoaders, so a roster of 40 players costs one batched player query,
 // not 40 (the classic N+1 problem).
 import DataLoader from 'dataloader';
+import type { Request } from 'express';
+import { GraphQLError } from 'graphql';
 import { createSchema, createYoga } from 'graphql-yoga';
+import type { AuditLog } from './audit.js';
+import { hasRole, type User } from './auth.js';
 import type { Row } from './db/types.js';
 import type { Repository } from './repository.js';
 import { franchiseId, parse, playerId, schemas, season, teamId } from './validation.js';
@@ -86,11 +90,12 @@ const typeDefs = /* GraphQL */ `
 
 interface Ctx {
   players: DataLoader<string, Row | null>;
+  user: User | undefined;
 }
 
 const player = (r: Row) => ({ ...r, id: r.playerId, name: r.playerName });
 
-export function createGraphQL(repo: Repository) {
+export function createGraphQL(repo: Repository, audit: AuditLog) {
   const resolvers = {
     Query: {
       seasons: () => repo.seasons(),
@@ -124,7 +129,17 @@ export function createGraphQL(repo: Repository) {
       careerPitching: async (p: Row) => (await repo.player(String(p.playerId)))?.career.pitching ?? null,
       battingSeasons: async (p: Row) => (await repo.playerSeasons(String(p.playerId))).batting,
       pitchingSeasons: async (p: Row) => (await repo.playerSeasons(String(p.playerId))).pitching,
-      scouting: async (p: Row) => (await repo.player(String(p.playerId)))?.scouting ?? null,
+      // Scouting needs the scouting role; without it the field is an authorization error.
+      scouting: async (p: Row, _: unknown, ctx: Ctx) => {
+        const id = String(p.playerId);
+        if (!hasRole(ctx.user, 'scouting')) {
+          audit({ event: 'access_denied', user: ctx.user?.id ?? null, required: 'scouting', path: `graphql Player.scouting ${id}` });
+          throw new GraphQLError('This field requires the scouting role.', { extensions: { code: 'FORBIDDEN' } });
+        }
+        audit({ event: 'scouting_read', user: ctx.user?.id ?? null, via: 'graphql', playerId: id });
+        const detail = await repo.player(id, { scouting: true });
+        return detail && 'scouting' in detail ? detail.scouting : null;
+      },
     },
     Franchise: {
       seasons: async (f: Row) => (f.seasonRows as Row[] | undefined) ?? (await repo.franchise(String(f.id)))?.seasons ?? [],
@@ -145,7 +160,9 @@ export function createGraphQL(repo: Repository) {
     graphqlEndpoint: '/api/graphql',
     landingPage: false,
     maskedErrors: true,
-    context: () => ({
+    // Express mounts Yoga as middleware, so the server context carries the Express request.
+    context: (initial) => ({
+      user: (initial as unknown as { req?: Request }).req?.user,
       players: new DataLoader<string, Row | null>(async (ids) => {
         const rows = await repo.playersByIds(ids);
         const byId = new Map(rows.map((r) => [String(r.playerId), r]));

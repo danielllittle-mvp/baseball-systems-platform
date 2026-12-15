@@ -57,7 +57,15 @@ def run_layer(conn, layer: str, batch_id: str, gold_schema: str = "GOLD_STAGING"
 CANDIDATE = "GOLD_STAGING"
 PUBLISHED = "GOLD"
 RELEASE_TABLES = ("DATA_FRESHNESS", "RELEASE")
-READER_ROLES = ("BASEBALL_APP_READER",)  # BASEBALL_ANALYST inherits this role
+APP_READER = "BASEBALL_APP_READER"  # BASEBALL_ANALYST inherits this role
+SCOUTING_READER = "BASEBALL_SCOUTING_READER"  # granted per user or service; not inherited by analysts
+READER_ROLES = (APP_READER, SCOUTING_READER)
+SCOUTING_TABLES = frozenset({"SCOUTING_LATEST"})  # readable by SCOUTING_READER only
+
+
+def reader_for(table: str) -> str:
+    """The one role allowed to read a published GOLD table."""
+    return SCOUTING_READER if table in SCOUTING_TABLES else APP_READER
 
 
 class ReleaseError(RuntimeError):
@@ -98,9 +106,12 @@ def candidate_from_published(conn) -> None:
 
 
 def _swap_and_verify(cur, expected_release: str) -> None:
+    # Each table is granted to exactly one reader role: scouting tables to the scouting
+    # role, everything else to the general application role.
     for role in READER_ROLES:
         cur.execute(f"GRANT USAGE ON SCHEMA {CANDIDATE} TO ROLE {role}")
-        cur.execute(f"GRANT SELECT ON ALL TABLES IN SCHEMA {CANDIDATE} TO ROLE {role}")
+    for table in sorted(_tables_in(cur, CANDIDATE)):
+        cur.execute(f"GRANT SELECT ON TABLE {CANDIDATE}.{table} TO ROLE {reader_for(table)}")
     cur.execute(f"ALTER SCHEMA {CANDIDATE} SWAP WITH {PUBLISHED}")
     live = _release_id(cur, PUBLISHED)
     if live != expected_release:

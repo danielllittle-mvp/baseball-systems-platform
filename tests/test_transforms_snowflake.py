@@ -183,6 +183,18 @@ def test_zz_release_publish_and_rollback(conn):
 
     transform.publish_release(conn, BATCH)
     assert scalar(conn, "SELECT RELEASE_ID FROM GOLD.RELEASE") == BATCH
+
+    # Scouting is readable by the scouting role only; the general application role cannot see it.
+    cur = conn.cursor()
+    cur.execute("SHOW GRANTS ON TABLE GOLD.SCOUTING_LATEST")
+    cols = [c[0].lower() for c in cur.description]
+    grantees = {r[cols.index("grantee_name")] for r in cur.fetchall() if r[cols.index("privilege")] == "SELECT"}
+    assert "BASEBALL_SCOUTING_READER" in grantees and "BASEBALL_APP_READER" not in grantees
+    cur.execute(
+        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
+        "WHERE TABLE_SCHEMA = 'SILVER' AND TABLE_NAME = 'SCOUTING_REPORTS'"
+    )
+    assert cur.fetchone()[0] == 0
     assert scalar(conn, "SELECT COUNT(*) FROM GOLD.DATA_FRESHNESS") == len(transform.gold_tables())
 
     second = "20261214T133000"

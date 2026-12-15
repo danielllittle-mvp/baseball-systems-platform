@@ -94,7 +94,8 @@ JOIN SILVER.TEAM_SEASONS AS ts ON ts.SEASON = b.SEASON AND ts.TEAM_ID = b.TEAM_I
 WHERE b.HR > 0
 QUALIFY HR_RANK <= 3;
 
--- Latest scouting report per player (SYNTHETIC demonstration data).
+-- Latest scouting report per player (SYNTHETIC demonstration data).  The publish step grants
+-- this table to BASEBALL_SCOUTING_READER only, not to the general application role.
 CREATE OR REPLACE TABLE {{gold}}.SCOUTING_LATEST AS
 SELECT
     s.PLAYER_ID, s.REPORT_ID, s.REPORT_DATE, s.REPORT_TYPE, s.SCOUT_ID, s.ROLE,
@@ -102,7 +103,7 @@ SELECT
     s.FASTBALL_GRADE, s.COMMAND_GRADE, s.FUTURE_VALUE,
     COUNT(*) OVER (PARTITION BY s.PLAYER_ID) AS REPORTS_ON_FILE,
     s.IS_SYNTHETIC
-FROM SILVER.SCOUTING_REPORTS AS s
+FROM SCOUTING.SCOUTING_REPORTS AS s
 QUALIFY ROW_NUMBER() OVER (PARTITION BY s.PLAYER_ID ORDER BY s.REPORT_DATE DESC, s.REPORT_ID) = 1;
 
 -- Identifier exceptions for data stewards, exposed to the app's data health page.

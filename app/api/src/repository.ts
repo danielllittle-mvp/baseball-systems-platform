@@ -38,7 +38,18 @@ export type PitchingStat = keyof typeof PITCHING_STATS;
 export interface BattingLeaderParams { season: number; stat: BattingStat; minPa: number; limit: number }
 export interface PitchingLeaderParams { season: number; stat: PitchingStat; minIp: number; limit: number }
 
-export function createRepository(db: DataSource, cache: Cache) {
+/** What the caller may see beyond general data; derived from the user's roles. */
+export interface Access {
+  scouting: boolean;
+}
+export const GENERAL_ACCESS: Access = { scouting: false };
+
+/**
+ * @param db        general connection (BASEBALL_APP_READER: GOLD and OPS, never scouting)
+ * @param scoutingDb connection with BASEBALL_SCOUTING_READER, used only for callers with scouting access
+ */
+export function createRepository(db: DataSource, cache: Cache, scoutingDb: DataSource | null = null) {
+  const scoutingSource = (access: Access) => (access.scouting ? scoutingDb : null);
   const cached = <T>(key: string, fn: () => Promise<T>) => cache.wrap(key, fn);
 
   return {
@@ -73,15 +84,18 @@ export function createRepository(db: DataSource, cache: Cache) {
       return db.query(`SELECT * FROM GOLD.DIM_PLAYER WHERE PLAYER_ID IN (${placeholders})`, [...ids]);
     },
 
-    async player(playerId: string) {
+    async player(playerId: string, access: Access = GENERAL_ACCESS) {
       const [profile] = await db.query('SELECT * FROM GOLD.DIM_PLAYER WHERE PLAYER_ID = ?', [playerId]);
       if (!profile) return null;
-      const [[batting], [pitching], [scouting]] = await Promise.all([
+      const scoutingDb = scoutingSource(access);
+      const [[batting], [pitching], scoutingRows] = await Promise.all([
         db.query('SELECT * FROM GOLD.PLAYER_CAREER_BATTING WHERE PLAYER_ID = ?', [playerId]),
         db.query('SELECT * FROM GOLD.PLAYER_CAREER_PITCHING WHERE PLAYER_ID = ?', [playerId]),
-        db.query('SELECT * FROM GOLD.SCOUTING_LATEST WHERE PLAYER_ID = ?', [playerId]),
+        scoutingDb ? scoutingDb.query('SELECT * FROM GOLD.SCOUTING_LATEST WHERE PLAYER_ID = ?', [playerId]) : [],
       ]);
-      return { profile, career: { batting: batting ?? null, pitching: pitching ?? null }, scouting: scouting ?? null };
+      const career = { batting: batting ?? null, pitching: pitching ?? null };
+      // Without scouting access the field is absent, not null: nothing about scouting is disclosed.
+      return scoutingDb ? { profile, career, scouting: scoutingRows[0] ?? null } : { profile, career };
     },
 
     async playerSeasons(playerId: string) {
@@ -116,7 +130,7 @@ export function createRepository(db: DataSource, cache: Cache) {
       return { summary, seasons };
     },
 
-    async roster(teamId: string, season: number) {
+    async roster(teamId: string, season: number, access: Access = GENERAL_ACCESS) {
       const [team] = await db.query('SELECT * FROM GOLD.TEAM_SEASON_SUMMARY WHERE TEAM_ID = ? AND SEASON = ?', [
         teamId,
         season,
@@ -124,10 +138,9 @@ export function createRepository(db: DataSource, cache: Cache) {
       if (!team) return null;
       const [players, hrLeaders] = await Promise.all([
         db.query(
-          `SELECT r.*, d.BATS, d.THROWS, d.MLBAM_ID, s.FUTURE_VALUE
+          `SELECT r.*, d.BATS, d.THROWS, d.MLBAM_ID
            FROM GOLD.TEAM_ROSTERS r
            LEFT JOIN GOLD.DIM_PLAYER d ON d.PLAYER_ID = r.PLAYER_ID
-           LEFT JOIN GOLD.SCOUTING_LATEST s ON s.PLAYER_ID = r.PLAYER_ID
            WHERE r.TEAM_ID = ? AND r.SEASON = ?
            ORDER BY CASE WHEN r.PRIMARY_POSITION = 'P' THEN 1 ELSE 0 END, r.GAMES DESC`,
           [teamId, season],
@@ -139,7 +152,16 @@ export function createRepository(db: DataSource, cache: Cache) {
           [teamId, season],
         ),
       ]);
-      return { team, players, hrLeaders };
+      const scoutingDb = scoutingSource(access);
+      if (!scoutingDb || players.length === 0) return { team, players, hrLeaders };
+      // Future-value grades come from the scouting connection, only for callers with scouting access.
+      const ids = players.map((p) => String(p.playerId));
+      const grades = await scoutingDb.query<{ playerId: string; futureValue: number }>(
+        `SELECT PLAYER_ID, FUTURE_VALUE FROM GOLD.SCOUTING_LATEST WHERE PLAYER_ID IN (${ids.map(() => '?').join(', ')})`,
+        ids,
+      );
+      const fv = new Map(grades.map((g) => [g.playerId, g.futureValue]));
+      return { team, players: players.map((p) => ({ ...p, futureValue: fv.get(String(p.playerId)) ?? null })), hrLeaders };
     },
 
     battingLeaders({ season, stat, minPa, limit }: BattingLeaderParams) {

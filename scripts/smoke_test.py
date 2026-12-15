@@ -7,7 +7,8 @@ Checks, in installation order:
   seed      data/lahman seed files exist, have every column, and hold valid values
   sqlserver legacy tables match the seed files row for row      (needs MSSQL_SA_PASSWORD)
   snowflake migrations applied; GOLD holds a complete release    (needs SNOWFLAKE_ACCOUNT)
-  api       /api/health reports ok and a release; seasons load  (API at --api-url)
+  api       /api/health answers; with a token (--token or API_TOKEN when AUTH_MODE=oidc),
+            /api/config reports the live release and /api/seasons loads  (API at --api-url)
   web       the web app answers at --web-url
 
 Prints PASS, FAIL, or SKIP per check and exits 1 if any check failed.
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -88,15 +90,19 @@ def check_snowflake() -> str:
     return f"migrations current; GOLD release {release} complete"
 
 
-def _get(url: str) -> tuple[int, bytes]:
+def _get(url: str, token: str | None = None) -> tuple[int, bytes]:
+    if not url.startswith(("http://", "https://")):
+        raise ValueError(f"only http(s) URLs are checked: {url}")
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    request = urllib.request.Request(url, headers=headers)  # noqa: S310  (scheme checked above)
     try:
-        with urllib.request.urlopen(url, timeout=15) as resp:  # noqa: S310  (local http URLs from the command line)
+        with urllib.request.urlopen(request, timeout=15) as resp:  # noqa: S310  (local http URLs from the command line)
             return resp.status, resp.read()
     except urllib.error.HTTPError as exc:  # an answer, but an error: report its body
         return exc.code, exc.read()
 
 
-def check_api(base: str) -> str:
+def check_api(base: str, token: str | None) -> str:
     try:
         status, body = _get(f"{base}/api/health")
     except OSError as exc:
@@ -104,11 +110,18 @@ def check_api(base: str) -> str:
     health = json.loads(body)
     if status != 200 or health.get("status") != "ok":
         raise AssertionError(f"/api/health returned {status}: {health}")
-    status, body = _get(f"{base}/api/seasons")
+    status, body = _get(f"{base}/api/config", token)
+    if status == 401:
+        raise AssertionError("the API requires a token (AUTH_MODE=oidc); pass --token or set API_TOKEN")
+    config = json.loads(body)
+    if status != 200:
+        raise AssertionError(f"/api/config returned {status}: {config}")
+    status, body = _get(f"{base}/api/seasons", token)
     seasons = json.loads(body)
     if status != 200 or not seasons:
         raise AssertionError(f"/api/seasons returned {status}: {seasons}")
-    return f"healthy, release {health.get('release')}, latest season {seasons[0]}"
+    roles = ", ".join(config.get("user", {}).get("roles", [])) or "none"
+    return f"healthy, release {config.get('release')}, latest season {seasons[0]}, roles: {roles}"
 
 
 def check_web(base: str) -> str:
@@ -139,12 +152,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip", nargs="*", default=[], choices=CHECKS, help="checks to leave out")
     parser.add_argument("--api-url", default="http://localhost:4000")
     parser.add_argument("--web-url", default="http://localhost:8080")
+    parser.add_argument("--token", default=os.environ.get("API_TOKEN"), help="access token when AUTH_MODE=oidc")
     args = parser.parse_args(argv)
     available = {
         "seed": check_seed,
         "sqlserver": check_sqlserver,
         "snowflake": check_snowflake,
-        "api": lambda: check_api(args.api_url.rstrip("/")),
+        "api": lambda: check_api(args.api_url.rstrip("/"), args.token),
         "web": lambda: check_web(args.web_url.rstrip("/")),
     }
     return run({k: v for k, v in available.items() if k not in args.skip})

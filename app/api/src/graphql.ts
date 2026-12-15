@@ -58,27 +58,36 @@ const typeDefs = /* GraphQL */ `
 
   type PlayerIds { club: ID!, mlbam: Int, fangraphs: Int, bbref: String, retro: String, matchMethod: String! }
 
-  type CareerBatting { seasons: Int!, games: Int!, hits: Int!, homeRuns: Int!, rbi: Int!, battingAvg: Float, sluggingPct: Float }
+  # Nullability follows what the data guarantees (SR-004).  The pipeline enforces only keys
+  # (player, season, team, stint), and statistics the source did not record stay null, as they
+  # do in many early seasons.  Only the season, the teams played for and the count of seasons
+  # are therefore non-null; every statistic may be null, and null means "not recorded", not zero.
+
+  "Career batting totals.  A statistic is null when no season recorded it."
+  type CareerBatting { seasons: Int!, games: Int, hits: Int, homeRuns: Int, rbi: Int, battingAvg: Float, sluggingPct: Float }
+  "Career pitching totals.  A statistic is null when no season recorded it."
   type CareerPitching {
-    seasons: Int!, wins: Int!, losses: Int!, saves: Int!,
+    seasons: Int!, wins: Int, losses: Int, saves: Int,
     "Outs recorded (exact); use for arithmetic."
-    ipOuts: Int!,
+    ipOuts: Int,
     "Baseball notation for display: the digit after the point counts outs (6.1 = 19 outs)."
-    inningsPitched: Float!,
-    strikeouts: Int!, era: Float, whip: Float
+    inningsPitched: Float,
+    strikeouts: Int, era: Float, whip: Float
   }
 
+  "One batting season, stints combined.  A statistic is null when the source did not record it."
   type BattingSeason {
-    season: Int!, teams: String!, plateAppearances: Int!, hits: Int!, homeRuns: Int!, rbi: Int!,
+    season: Int!, teams: String!, plateAppearances: Int, hits: Int, homeRuns: Int, rbi: Int,
     battingAvg: Float, onBasePct: Float, sluggingPct: Float, ops: Float
   }
+  "One pitching season, stints combined.  A statistic is null when the source did not record it."
   type PitchingSeason {
-    season: Int!, teams: String!, wins: Int!, losses: Int!, saves: Int!,
+    season: Int!, teams: String!, wins: Int, losses: Int, saves: Int,
     "Outs recorded (exact); use for arithmetic."
-    ipOuts: Int!,
+    ipOuts: Int,
     "Baseball notation for display: the digit after the point counts outs (6.1 = 19 outs)."
-    inningsPitched: Float!,
-    strikeouts: Int!, era: Float, whip: Float, kPer9: Float
+    inningsPitched: Float,
+    strikeouts: Int, era: Float, whip: Float, kPer9: Float
   }
 
   """Synthetic demonstration data on the 20-80 scouting scale."""
@@ -96,7 +105,7 @@ const typeDefs = /* GraphQL */ `
   }
 
   "A player on a team-season roster.  games counts all games played; battingGames, pitchingGames and pitchingGamesStarted are counted within their own domain, independently of position, so a two-way player has both."
-  type RosterEntry { player: Player!, primaryPosition: String, games: Int!, battingGames: Int, pitchingGames: Int, pitchingGamesStarted: Int, homeRuns: Int, era: Float }
+  type RosterEntry { player: Player!, primaryPosition: String, games: Int, battingGames: Int, pitchingGames: Int, pitchingGamesStarted: Int, homeRuns: Int, era: Float }
 
   type Leader { player: Player!, teams: String!, value: Float! }
 `;

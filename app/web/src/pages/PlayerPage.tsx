@@ -31,7 +31,7 @@ export function PlayerPage() {
     [state.data],
   );
   const pitchingPoints = useMemo<SeriesPoint[]>(
-    () => (state.data?.seasons.pitching ?? []).map((s) => ({ season: s.season, bar: s.strikeouts, line: s.era, volume: s.ipOuts / 3 })),
+    () => (state.data?.seasons.pitching ?? []).map((s) => ({ season: s.season, bar: s.strikeouts, line: s.era, volume: s.ipOuts === null ? null : s.ipOuts / 3 })),
     [state.data],
   );
 
@@ -87,7 +87,7 @@ export function PlayerPage() {
                 <Stat label="AVG / SLG" value={`${rate(career.batting.battingAvg)} / ${rate(career.batting.sluggingPct)}`} />
               </>
             )}
-            {career.pitching && career.pitching.ipOuts > 0 && (
+            {career.pitching && (career.pitching.ipOuts ?? 0) > 0 && (
               <>
                 <Stat label="W–L" value={`${career.pitching.wins}–${career.pitching.losses}`} />
                 <Stat label="ERA" value={fixed(career.pitching.era)} />

@@ -4,9 +4,9 @@ import { Tooltip, useWidth, type Tip } from './useSize';
 
 export interface SeriesPoint {
   season: number;
-  bar: number; // counting stat (e.g. home runs, strikeouts)
+  bar: number | null; // counting stat (e.g. home runs, strikeouts); null when not recorded
   line: number | null; // rate stat (e.g. OPS, ERA)
-  volume: number; // plate appearances or innings, for context
+  volume: number | null; // plate appearances or innings, for context
 }
 
 const HEIGHT = 240;
@@ -30,7 +30,7 @@ export function CareerChart({ points, barLabel, lineLabel, lineFormat, invertLin
     if (points.length === 0) return;
 
     const x = d3.scaleBand<number>().domain(points.map((p) => p.season)).range([M.left, width - M.right]).padding(0.25);
-    const yBar = d3.scaleLinear().domain([0, d3.max(points, (p) => p.bar) || 1]).nice().range([HEIGHT - M.bottom, M.top]);
+    const yBar = d3.scaleLinear().domain([0, d3.max(points, (p) => p.bar ?? 0) || 1]).nice().range([HEIGHT - M.bottom, M.top]);
     const lineVals = points.map((p) => p.line).filter((v): v is number => v !== null);
     const lineExt = d3.extent(lineVals) as [number, number];
     const yLine = d3.scaleLinear()
@@ -45,15 +45,16 @@ export function CareerChart({ points, barLabel, lineLabel, lineFormat, invertLin
     svg.append('g').attr('transform', `translate(${width - M.right},0)`)
       .call(d3.axisRight(yLine).ticks(5).tickFormat((v) => lineFormat(Number(v)))).attr('color', '#2563eb');
 
-    svg.append('g').selectAll('rect').data(points).join('rect')
+    // A season whose counting stat was not recorded keeps its place on the axis but has no bar (SR-004).
+    svg.append('g').selectAll('rect').data(points.filter((p) => p.bar !== null)).join('rect')
       .attr('x', (p) => x(p.season)!).attr('width', x.bandwidth())
-      .attr('y', (p) => yBar(p.bar)).attr('height', (p) => HEIGHT - M.bottom - yBar(p.bar))
+      .attr('y', (p) => yBar(p.bar!)).attr('height', (p) => HEIGHT - M.bottom - yBar(p.bar!))
       .attr('fill', '#f59e0b').attr('fill-opacity', 0.8)
       .on('mousemove', (event: MouseEvent, p) => {
         const [px, py] = d3.pointer(event, ref.current);
         setTip({ x: px, y: py, lines: [
-          String(p.season), `${barLabel}: ${p.bar}`, `${lineLabel}: ${p.line === null ? '—' : lineFormat(p.line)}`,
-          `Volume: ${p.volume}`,
+          String(p.season), `${barLabel}: ${p.bar ?? '—'}`, `${lineLabel}: ${p.line === null ? '—' : lineFormat(p.line)}`,
+          `Volume: ${p.volume ?? '—'}`,
         ] });
       })
       .on('mouseleave', () => setTip(null));

@@ -71,8 +71,8 @@ export function commonSeasons(a: ComparedPlayer, b: ComparedPlayer, view: View):
   // Pitchers have batting rows with no plate appearances; those are not seasons to compare.
   const played = (p: ComparedPlayer) =>
     view === 'batting'
-      ? p.batting.filter((s) => s.plateAppearances > 0).map((s) => s.season)
-      : p.pitching.filter((s) => s.ipOuts > 0 || (s.battersFaced ?? 0) > 0).map((s) => s.season);
+      ? p.batting.filter((s) => (s.plateAppearances ?? 0) > 0).map((s) => s.season)
+      : p.pitching.filter((s) => (s.ipOuts ?? 0) > 0 || (s.battersFaced ?? 0) > 0).map((s) => s.season);
   const other = new Set(played(b));
   return played(a).filter((s) => other.has(s)).sort((x, y) => y - x);
 }

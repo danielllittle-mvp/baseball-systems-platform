@@ -35,15 +35,20 @@ export interface PlayerProfile extends PlayerSummary {
   idBirthYearAgrees: boolean | null;
 }
 
+// Statistics are null when the source did not record them (SR-004): the pipeline guarantees
+// only keys such as the season and the teams played for, so every statistic below may be null,
+// and null means "not recorded", never zero.
+
 export interface CareerBatting {
-  firstSeason: number; lastSeason: number; seasons: number; games: number; plateAppearances: number;
-  hits: number; homeRuns: number; rbi: number; stolenBases: number; battingAvg: number | null; sluggingPct: number | null;
+  firstSeason: number; lastSeason: number; seasons: number; games: number | null; plateAppearances: number | null;
+  hits: number | null; homeRuns: number | null; rbi: number | null; stolenBases: number | null;
+  battingAvg: number | null; sluggingPct: number | null;
 }
 
 export interface CareerPitching {
-  firstSeason: number; lastSeason: number; seasons: number; wins: number; losses: number; saves: number;
+  firstSeason: number; lastSeason: number; seasons: number; wins: number | null; losses: number | null; saves: number | null;
   /** Outs recorded (exact).  inningsPitched is baseball notation for display, e.g. 6.1 = 19 outs. */
-  ipOuts: number; inningsPitched: number; strikeouts: number; era: number | null; whip: number | null;
+  ipOuts: number | null; inningsPitched: number | null; strikeouts: number | null; era: number | null; whip: number | null;
 }
 
 export interface ScoutingReport {
@@ -61,15 +66,16 @@ export interface PlayerDetail {
 }
 
 export interface BattingSeason {
-  season: number; teams: string; plateAppearances: number; atBats: number; hits: number; doubles: number;
-  triples: number; homeRuns: number; rbi: number; stolenBases: number; walks: number; strikeouts: number;
+  season: number; teams: string; plateAppearances: number | null; atBats: number | null; hits: number | null;
+  doubles: number | null; triples: number | null; homeRuns: number | null; rbi: number | null;
+  stolenBases: number | null; walks: number | null; strikeouts: number | null;
   battingAvg: number | null; onBasePct: number | null; sluggingPct: number | null; ops: number | null;
 }
 
 export interface PitchingSeason {
-  season: number; teams: string; wins: number; losses: number; games: number; gamesStarted: number; saves: number;
-  ipOuts: number; inningsPitched: number; strikeouts: number; walks: number; era: number | null; whip: number | null;
-  kPer9: number | null;
+  season: number; teams: string; wins: number | null; losses: number | null; games: number | null;
+  gamesStarted: number | null; saves: number | null; ipOuts: number | null; inningsPitched: number | null;
+  strikeouts: number | null; walks: number | null; era: number | null; whip: number | null; kPer9: number | null;
   /** Null for early seasons, when batters faced were not recorded. */
   battersFaced?: number | null;
 }
@@ -95,7 +101,7 @@ export interface Franchise {
 }
 
 export interface RosterPlayer {
-  playerId: string; playerName: string; primaryPosition: string | null; games: number; gamesStarted: number;
+  playerId: string; playerName: string; primaryPosition: string | null; games: number | null; gamesStarted: number | null;
   /**
    * games and gamesStarted are overall appearances at any position.  Batting games, pitching
    * games and pitching starts are counted within their own domain (SR-001, SR-002).
@@ -197,8 +203,8 @@ export const can = (config: AppConfig | null, role: Role) => Boolean(config?.use
 
 export interface WatchlistPlayer {
   id: string; name: string; primaryPosition: string | null; lastTeamId: string | null; lastSeason: number | null;
-  battingSeasons: { season: number; plateAppearances: number; ops: number | null }[];
-  pitchingSeasons: { season: number; ipOuts: number; era: number | null }[];
+  battingSeasons: { season: number; plateAppearances: number | null; ops: number | null }[];
+  pitchingSeasons: { season: number; ipOuts: number | null; era: number | null }[];
 }
 
 export interface AssistantAnswer { answer: string; toolCalls: { name: string; input: unknown; ok: boolean }[] }

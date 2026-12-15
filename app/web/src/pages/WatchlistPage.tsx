@@ -10,8 +10,8 @@ import { MAX_PLAYERS, useWatchlist } from '../lib/watchlist';
 
 /** The latest season with playing time: OPS for hitters, ERA for pitchers. */
 export function latestLine(p: WatchlistPlayer): { season: number; label: string; value: string } | null {
-  const bat = [...p.battingSeasons].filter((s) => s.plateAppearances > 0).sort((a, b) => b.season - a.season)[0];
-  const pit = [...p.pitchingSeasons].filter((s) => s.ipOuts > 0).sort((a, b) => b.season - a.season)[0];
+  const bat = [...p.battingSeasons].filter((s) => (s.plateAppearances ?? 0) > 0).sort((a, b) => b.season - a.season)[0];
+  const pit = [...p.pitchingSeasons].filter((s) => (s.ipOuts ?? 0) > 0).sort((a, b) => b.season - a.season)[0];
   if (p.primaryPosition === 'P' && pit) return { season: pit.season, label: 'ERA', value: fixed(pit.era) };
   if (bat) return { season: bat.season, label: 'OPS', value: rate(bat.ops) };
   if (pit) return { season: pit.season, label: 'ERA', value: fixed(pit.era) };

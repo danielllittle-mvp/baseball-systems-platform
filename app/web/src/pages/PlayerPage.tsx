@@ -9,6 +9,7 @@ import { WatchStar } from '../components/WatchStar';
 import { Badge, Card, ErrorState, Loading, Stat } from '../components/ui';
 import { api, type BattingSeason, type PitchingSeason } from '../lib/api';
 import { date, fixed, height, innings, int, rate } from '../lib/format';
+import { AGE_TITLE, ageLine, BATTING_DERIVED, PITCHING_DERIVED, seasonAge } from '../lib/derived';
 import { useAsync } from '../lib/hooks';
 
 export function PlayerPage() {
@@ -47,7 +48,9 @@ export function PlayerPage() {
             <WatchStar playerId={p.playerId} playerName={p.playerName} className="text-xl" />
           </h1>
           <p className="text-sm text-slate-600">
-            {p.primaryPosition ?? '—'} · Bats {p.bats ?? '?'} / Throws {p.throws ?? '?'} · {height(p.heightIn)}, {p.weightLb ?? '—'} lb ·
+            {p.primaryPosition ?? '—'}
+            {ageLine(p.birthDate, p.lastSeason) && <> · <span title={AGE_TITLE}>{ageLine(p.birthDate, p.lastSeason)}</span></>}
+            {' '}· Bats {p.bats ?? '?'} / Throws {p.throws ?? '?'} · {height(p.heightIn)}, {p.weightLb ?? '—'} lb ·
             Born {date(p.birthDate)}{p.birthCity ? `, ${p.birthCity}` : ''}{p.birthCountry ? `, ${p.birthCountry}` : ''}
           </p>
         </div>
@@ -132,6 +135,7 @@ export function PlayerPage() {
               initialSort={{ key: 'season', dir: 'asc' }}
               columns={[
                 { key: 'season', header: 'Year', value: (r) => r.season },
+                { key: 'age', header: 'Age', title: AGE_TITLE, value: (r) => seasonAge(p.birthDate, r.season), align: 'right' },
                 { key: 'teams', header: 'Team', value: (r) => r.teams },
                 { key: 'pa', header: 'PA', value: (r) => r.plateAppearances, align: 'right' },
                 { key: 'h', header: 'H', value: (r) => r.hits, align: 'right' },
@@ -140,10 +144,12 @@ export function PlayerPage() {
                 { key: 'sb', header: 'SB', value: (r) => r.stolenBases, align: 'right' },
                 { key: 'bb', header: 'BB', value: (r) => r.walks, align: 'right' },
                 { key: 'so', header: 'SO', value: (r) => r.strikeouts, align: 'right' },
-                { key: 'avg', header: 'AVG', value: (r) => r.battingAvg, render: (r) => rate(r.battingAvg), align: 'right' },
-                { key: 'obp', header: 'OBP', value: (r) => r.onBasePct, render: (r) => rate(r.onBasePct), align: 'right' },
-                { key: 'slg', header: 'SLG', value: (r) => r.sluggingPct, render: (r) => rate(r.sluggingPct), align: 'right' },
-                { key: 'ops', header: 'OPS', value: (r) => r.ops, render: (r) => rate(r.ops), align: 'right' },
+                { key: 'avg', header: 'AVG', title: 'Batting average: H ÷ AB', value: (r) => r.battingAvg, render: (r) => rate(r.battingAvg), align: 'right' },
+                { key: 'obp', header: 'OBP', title: 'On-base percentage: (H + BB + HBP) ÷ (AB + BB + HBP + SF)', value: (r) => r.onBasePct, render: (r) => rate(r.onBasePct), align: 'right' },
+                { key: 'slg', header: 'SLG', title: 'Slugging percentage: total bases ÷ AB', value: (r) => r.sluggingPct, render: (r) => rate(r.sluggingPct), align: 'right' },
+                { key: 'ops', header: 'OPS', title: 'On-base plus slugging: OBP + SLG', value: (r) => r.ops, render: (r) => rate(r.ops), align: 'right' },
+                ...BATTING_DERIVED.map((d) => ({ key: d.key, header: d.label, title: d.title, value: d.value,
+                  render: (r: BattingSeason) => d.format(d.value(r)), align: 'right' as const })),
               ]} />
           </div>
         ) : (
@@ -153,17 +159,20 @@ export function PlayerPage() {
               initialSort={{ key: 'season', dir: 'asc' }}
               columns={[
                 { key: 'season', header: 'Year', value: (r) => r.season },
+                { key: 'age', header: 'Age', title: AGE_TITLE, value: (r) => seasonAge(p.birthDate, r.season), align: 'right' },
                 { key: 'teams', header: 'Team', value: (r) => r.teams },
                 { key: 'wl', header: 'W–L', value: (r) => r.wins, render: (r) => `${r.wins}–${r.losses}`, align: 'right' },
                 { key: 'g', header: 'G', value: (r) => r.games, align: 'right' },
                 { key: 'gs', header: 'GS', value: (r) => r.gamesStarted, align: 'right' },
                 { key: 'sv', header: 'SV', value: (r) => r.saves, align: 'right' },
-                { key: 'ip', header: 'IP', value: (r) => r.ipOuts, render: (r) => innings(r.ipOuts), align: 'right' },
+                { key: 'ip', header: 'IP', title: 'Innings pitched; .1 and .2 are outs', value: (r) => r.ipOuts, render: (r) => innings(r.ipOuts), align: 'right' },
                 { key: 'so', header: 'SO', value: (r) => r.strikeouts, align: 'right' },
                 { key: 'bb', header: 'BB', value: (r) => r.walks, align: 'right' },
-                { key: 'era', header: 'ERA', value: (r) => r.era, render: (r) => fixed(r.era), align: 'right' },
-                { key: 'whip', header: 'WHIP', value: (r) => r.whip, render: (r) => fixed(r.whip), align: 'right' },
-                { key: 'k9', header: 'K/9', value: (r) => r.kPer9, render: (r) => fixed(r.kPer9, 1), align: 'right' },
+                { key: 'era', header: 'ERA', title: 'Earned run average: 27 × ER ÷ outs recorded', value: (r) => r.era, render: (r) => fixed(r.era), align: 'right' },
+                { key: 'whip', header: 'WHIP', title: 'Walks plus hits per inning: 3 × (BB + H) ÷ outs recorded', value: (r) => r.whip, render: (r) => fixed(r.whip), align: 'right' },
+                { key: 'k9', header: 'K/9', title: 'Strikeouts per nine innings: 27 × SO ÷ outs recorded', value: (r) => r.kPer9, render: (r) => fixed(r.kPer9, 1), align: 'right' },
+                ...PITCHING_DERIVED.map((d) => ({ key: d.key, header: d.label, title: d.title, value: d.value,
+                  render: (r: PitchingSeason) => d.format(d.value(r)), align: 'right' as const })),
               ]} />
           </div>
         )}

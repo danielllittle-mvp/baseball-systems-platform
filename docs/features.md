@@ -39,3 +39,15 @@ Analysts keep a personal list of the players they are researching and return to 
 * **Identifiers only.**  The stored value is a list of player ids, validated as the API validates them; names, statistics and scouting information are never stored.  The list page reads its players in one GraphQL request that asks only for the fields it shows, so it never reads a scouting report.
 
 A production version could keep lists in a database, share them across a research group, and add analyst notes; this PoC needs no new service.  Code: `app/web/src/lib/watchlist.ts`, `app/web/src/components/WatchStar.tsx`, `app/web/src/pages/WatchlistPage.tsx`.  Tests: `app/web/src/__tests__/watchlist.test.tsx`.
+
+## BSP-105: Player age and derived statistics
+
+The player page shows how old a player was in the selected season and adds the common rate statistics analysts would otherwise work out by hand.
+
+* **Season age.**  Age is the player's age on June 30 of the season, the usual baseball convention and the one the BSP-101 comparison already uses.  The header reads, for example, "Age 24 in the 2025 season" (the most recent season), and both season tables gain an Age column.  When the birth date is not on record the header says "Age unknown (no birth date on record)" and the column shows a dash; no age is estimated.
+* **Hitter rates.**  ISO (isolated power, SLG − AVG), BB% (BB ÷ PA), K% (SO ÷ PA) and HR% (HR ÷ PA).
+* **Pitcher rates.**  BB/9 (27 × BB ÷ outs recorded) and K/BB (SO ÷ BB).  BB/9 is computed from outs, never from the baseball-notation innings decimal.
+* **Missing and zero values.**  A derived value is shown as a dash when an input was not recorded or its denominator is zero (no plate appearances, no outs, no walks for K/BB).  An unrecorded statistic is never treated as zero, so a season without recorded strikeouts shows no K%, not 0.0%.
+* **Definitions and rounding.**  Every rate column, existing and new, has its definition as a tooltip on the column heading.  Rounding follows the rest of the application: rates such as ISO to three decimals (.164), percentages to one decimal (9.5%), per-nine rates to one decimal, and K/BB to two decimals.
+
+Frontend only: the season payload already carries the counting statistics.  Code: `app/web/src/lib/derived.ts` and the season tables in `app/web/src/pages/PlayerPage.tsx`.  Tests: `app/web/src/__tests__/derived.test.tsx`.

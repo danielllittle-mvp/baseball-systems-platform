@@ -7,7 +7,17 @@ export interface Column<T> {
   render?: (row: T) => ReactNode; // defaults to value
   align?: 'left' | 'right';
   title?: string;
+  /** Emphasized column (for example, the statistic a leaderboard is ranked by). */
+  emphasis?: boolean;
+  /** Keep the column in view while the table scrolls horizontally; the value is its CSS left offset. */
+  stickyLeft?: string;
+  /** Fixed column width (CSS), for example so the next sticky column's offset is exact. */
+  width?: string;
 }
+
+const cellClass = <T,>(c: Column<T>, base: string) =>
+  [base, c.emphasis ? 'bg-field/5 font-semibold text-field' : '', c.stickyLeft !== undefined ? 'sticky z-10 bg-white' : '']
+    .filter(Boolean).join(' ');
 
 interface Props<T> {
   rows: T[];
@@ -51,7 +61,8 @@ export function DataTable<T>({ rows, columns, rowKey, initialSort, highlight, em
                   key={c.key}
                   title={c.title}
                   aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-                  className={`${pad} font-medium ${c.align === 'right' ? 'text-right' : 'text-left'}`}
+                  className={cellClass(c, `${pad} font-medium ${c.align === 'right' ? 'text-right' : 'text-left'}`)}
+                  style={{ left: c.stickyLeft, width: c.width, minWidth: c.width, maxWidth: c.width }}
                 >
                   <button
                     type="button"
@@ -75,7 +86,8 @@ export function DataTable<T>({ rows, columns, rowKey, initialSort, highlight, em
               className={`border-b border-slate-100 ${highlight?.(row) ? 'bg-gold/15' : 'hover:bg-slate-50'}`}
             >
               {columns.map((c) => (
-                <td key={c.key} className={`${pad} ${c.align === 'right' ? 'num text-right' : ''}`}>
+                <td key={c.key} className={cellClass(c, `${pad} ${c.align === 'right' ? 'num text-right' : ''}`)}
+                  style={{ left: c.stickyLeft, width: c.width, minWidth: c.width, maxWidth: c.width }}>
                   {c.render ? c.render(row) : (c.value(row) ?? '—')}
                 </td>
               ))}

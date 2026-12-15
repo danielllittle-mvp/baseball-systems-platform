@@ -35,6 +35,7 @@
 | BSP-101: player comparison page | Select, replace and swap players; fall back to a common season and say so; explain unknown players and players with nothing in common | `app/web/src/__tests__/ComparePage.test.tsx` |
 | BSP-101: scouting separation | Comparing players never reads a scouting report, so none is audited | `app/api/test/graphql.test.ts` (`the player comparison query returns profiles...`) |
 | BSP-102: year-over-year performance changes | The two most recent seasons played, signed changes at displayed precision, lower-is-better metrics, workload as context, no change against an unrecorded value, skipped seasons and small samples named; arrows and words alongside color | `app/web/src/__tests__/changes.test.tsx` |
+| BSP-103: enhanced leaderboards | Expanded and compact columns for hitters and pitchers; the ranking statistic marked; league ranks with shared ties that do not change when a column is sorted; qualification kept; rank and player columns fixed while scrolling | `app/web/src/__tests__/LeadersPage.test.tsx` |
 
 ## Regression tests for the design review findings
 

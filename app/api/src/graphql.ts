@@ -1,6 +1,10 @@
 // GraphQL endpoint over the same repository as REST.  Nested fields resolve through
 // per-request DataLoaders, so a roster of 40 players costs one batched player query,
-// not 40 (the classic N+1 problem).
+// not 40 (the classic N+1 problem).  Season lines load the same way (SR-003): a 50-player
+// watchlist with batting and pitching seasons is three queries (players, batting, pitching).
+//
+// Not yet batched: careerBatting, careerPitching and scouting still read per player, so a
+// list query should not request them for many players at once.
 import DataLoader from 'dataloader';
 import type { Request } from 'express';
 import { GraphQLError } from 'graphql';
@@ -99,12 +103,20 @@ const typeDefs = /* GraphQL */ `
 
 interface Ctx {
   players: DataLoader<string, Row | null>;
+  battingSeasons: DataLoader<string, Row[]>;
+  pitchingSeasons: DataLoader<string, Row[]>;
   user: User | undefined;
 }
 
 const player = (r: Row) => ({ ...r, id: r.playerId, name: r.playerName });
 
 export function createGraphQL(repo: Repository, audit: AuditLog) {
+  const seasonLoader = (kind: 'batting' | 'pitching') =>
+    new DataLoader<string, Row[]>(async (ids) => {
+      const byPlayer = await repo.seasonsByPlayers(kind, ids);
+      return ids.map((id) => byPlayer.get(id) ?? []);
+    });
+
   const resolvers = {
     Query: {
       seasons: () => repo.seasons(),
@@ -136,8 +148,8 @@ export function createGraphQL(repo: Repository, audit: AuditLog) {
       }),
       careerBatting: async (p: Row) => (await repo.player(String(p.playerId)))?.career.batting ?? null,
       careerPitching: async (p: Row) => (await repo.player(String(p.playerId)))?.career.pitching ?? null,
-      battingSeasons: async (p: Row) => (await repo.playerSeasons(String(p.playerId))).batting,
-      pitchingSeasons: async (p: Row) => (await repo.playerSeasons(String(p.playerId))).pitching,
+      battingSeasons: (p: Row, _: unknown, ctx: Ctx) => ctx.battingSeasons.load(String(p.playerId)),
+      pitchingSeasons: (p: Row, _: unknown, ctx: Ctx) => ctx.pitchingSeasons.load(String(p.playerId)),
       // Scouting needs the scouting role; without it the field is an authorization error.
       scouting: async (p: Row, _: unknown, ctx: Ctx) => {
         const id = String(p.playerId);
@@ -188,6 +200,8 @@ export function createGraphQL(repo: Repository, audit: AuditLog) {
         const byId = new Map(rows.map((r) => [String(r.playerId), r]));
         return ids.map((id) => byId.get(id) ?? null);
       }),
+      battingSeasons: seasonLoader('batting'),
+      pitchingSeasons: seasonLoader('pitching'),
     }),
   });
 }

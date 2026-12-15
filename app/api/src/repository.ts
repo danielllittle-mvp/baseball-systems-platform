@@ -90,6 +90,24 @@ export function createRepository(
       return db.query(`SELECT * FROM GOLD.DIM_PLAYER WHERE PLAYER_ID IN (${placeholders})`, [...ids]);
     },
 
+    /**
+     * Batch season lookup used by GraphQL DataLoaders (SR-003): one query for every player in a
+     * request, not one per player and field.  Ids are de-duplicated and sorted so the statement
+     * is the same for the same set of players.
+     */
+    async seasonsByPlayers(kind: 'batting' | 'pitching', ids: readonly string[]): Promise<Map<string, Row[]>> {
+      const unique = [...new Set(ids)].sort();
+      const byPlayer = new Map<string, Row[]>(unique.map((id) => [id, []]));
+      if (unique.length === 0) return byPlayer;
+      const table = kind === 'batting' ? 'GOLD.PLAYER_SEASON_BATTING' : 'GOLD.PLAYER_SEASON_PITCHING';
+      const rows = await db.query(
+        `SELECT * FROM ${table} WHERE PLAYER_ID IN (${unique.map(() => '?').join(', ')}) ORDER BY PLAYER_ID, SEASON`,
+        unique,
+      );
+      for (const row of rows) byPlayer.get(String(row.playerId))?.push(row);
+      return byPlayer;
+    },
+
     async player(playerId: string, access: Access = GENERAL_ACCESS) {
       const [profile] = await db.query('SELECT * FROM GOLD.DIM_PLAYER WHERE PLAYER_ID = ?', [playerId]);
       if (!profile) return null;

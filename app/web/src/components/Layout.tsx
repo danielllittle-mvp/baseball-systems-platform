@@ -1,15 +1,18 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { can } from '../lib/api';
 import { useClub } from '../lib/club';
+import { useWatchlist } from '../lib/watchlist';
 
 // Where the sign-in proxy starts a sign-in (Azure Container Apps authentication by default).
 const SIGN_IN_URL = import.meta.env.VITE_SIGN_IN_URL ?? '/.auth/login/aad?post_login_redirect_uri=/';
 
 export function Layout() {
   const { homeClub, franchises, config, accessError, setHomeClub } = useClub();
+  const watchlist = useWatchlist();
   const links = [
     { to: '/', label: 'Overview', end: true },
     { to: '/players', label: 'Players' },
+    { to: '/watchlist', label: 'Watchlist' },
     { to: '/standings', label: 'Standings' },
     { to: homeClub ? `/franchises/${homeClub.franchiseId}` : '/franchises', label: homeClub ? 'My club' : 'Clubs' },
     { to: '/leaders', label: 'Leaders' },
@@ -36,6 +39,9 @@ export function Layout() {
                 }
               >
                 {l.label}
+                {l.to === '/watchlist' && watchlist.ids.length > 0 && (
+                  <span className="num ml-1 rounded-full bg-white/20 px-1.5 text-xs" aria-label={`${watchlist.ids.length} players`}>{watchlist.ids.length}</span>
+                )}
                 {l.to === '/ask' && config && !config.assistantEnabled ? ' (off)' : ''}
               </NavLink>
             ))}

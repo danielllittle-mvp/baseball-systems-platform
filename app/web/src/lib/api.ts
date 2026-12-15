@@ -190,6 +190,12 @@ export interface AppConfig {
 /** Whether the signed-in user holds a role (the API enforces it either way; the UI only hides). */
 export const can = (config: AppConfig | null, role: Role) => Boolean(config?.user.roles.includes(role));
 
+export interface WatchlistPlayer {
+  id: string; name: string; primaryPosition: string | null; lastTeamId: string | null; lastSeason: number | null;
+  battingSeasons: { season: number; plateAppearances: number; ops: number | null }[];
+  pitchingSeasons: { season: number; ipOuts: number; era: number | null }[];
+}
+
 export interface AssistantAnswer { answer: string; toolCalls: { name: string; input: unknown; ok: boolean }[] }
 
 export const api = {
@@ -217,6 +223,18 @@ export const api = {
     graphql<{ a: ComparisonProfile | null; b: ComparisonProfile | null }>(
       `query Compare($a: ID!, $b: ID!) { a: player(id: $a) { ...Side } b: player(id: $b) { ...Side } }
        fragment Side on Player { id name primaryPosition bats throws birthDate }`, { a, b }, s),
+  /** The watchlist's players in one request, with only the fields the list shows (never scouting). */
+  watchlistPlayers: async (ids: string[], s?: AbortSignal): Promise<(WatchlistPlayer | null)[]> => {
+    if (ids.length === 0) return [];
+    const params = ids.map((_, i) => `$p${i}: ID!`).join(', ');
+    const fields = ids.map((_, i) => `p${i}: player(id: $p${i}) { ...W }`).join(' ');
+    const data = await graphql<Record<string, WatchlistPlayer | null>>(
+      `query Watchlist(${params}) { ${fields} }
+       fragment W on Player { id name primaryPosition lastTeamId lastSeason
+         battingSeasons { season plateAppearances ops } pitchingSeasons { season ipOuts era } }`,
+      Object.fromEntries(ids.map((id, i) => [`p${i}`, id])), s);
+    return ids.map((_, i) => data[`p${i}`] ?? null);
+  },
   standings: (season: number, s?: AbortSignal) => get<TeamSeason[]>(`/standings/${season}`, s),
   franchise: (id: string, s?: AbortSignal) => get<Franchise>(`/franchises/${id}`, s),
   roster: (teamId: string, season: number, s?: AbortSignal) => get<Roster>(`/teams/${teamId}/${season}/roster`, s),

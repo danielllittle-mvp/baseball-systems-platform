@@ -85,3 +85,14 @@ The watchlist shows every listed player for the same season, with the same compa
 * **Export.**  The CSV file holds the season and view shown (`player_watchlist_2024_batting.csv`), one row per listed player, with a note for a player who did not play, is no longer published, or could not be loaded.
 
 No new query: the watchlist's single GraphQL request asks for the additional season fields.  Code: `app/web/src/lib/watchlistSeasons.ts` and `app/web/src/pages/WatchlistPage.tsx`.  Tests: `app/web/src/__tests__/watchlist.test.tsx` and `csv.test.tsx`.
+
+## Compare from leaderboards
+
+Analysts can compare two players straight from a leaderboard, without searching for them again.
+
+* A checkbox beside each player's name, next to the watchlist star, selects him for comparison.  Two players can be selected; ticking a third replaces the earliest choice.
+* **Compare selected (2/2)**, above the table, opens the existing comparison for the leaderboard's season and side (batting or pitching): `/players/compare?a=<id>&b=<id>&season=2024&view=batting`.
+* The selection clears when the season, side or statistic changes, so a comparison always matches the board it was chosen from.
+* The checkbox sits inside the player cell, so the sticky rank and player columns keep their places on a phone.
+
+Code: `app/web/src/pages/LeadersPage.tsx`.  Tests: `app/web/src/__tests__/LeadersPage.test.tsx`.

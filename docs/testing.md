@@ -42,6 +42,7 @@
 | Product review: resilience | One failed overview section or watchlist player leaves the rest of the page working; a failed GraphQL field is reported with its path and a failure is never shown as an absent player; "Try again" repeats a failed load; unknown addresses and players, and page errors, are shown inside the application | `app/web/src/__tests__/OverviewPage.test.tsx`, `watchlist.test.tsx`, `errors.test.tsx`, `routes.test.tsx`; `app/api/test/graphql-batching.test.ts` |
 | Product review: presentation | Pitchers without an at-bat stay out of the batting table; wide tables scroll inside their cards on phones; the batting/pitching toggle only when both exist; Pythagorean wins to one decimal; a true minus for negative numbers | `app/web/src/__tests__/TeamPage.test.tsx`, `ui.test.tsx`, `derived.test.tsx`, `errors.test.tsx`, `format.test.ts` |
 | Season-aware watchlist | Every player shown for one season; seasons offered are those someone listed played, newest first; batting and pitching metrics; players who did not play noted, never zero; season and view in the address; comparison opens on the season and view; CSV of the season shown | `app/web/src/__tests__/watchlist.test.tsx`, `csv.test.tsx` |
+| Compare from leaderboards | Two ticked leaders open the comparison on the board's season and side; a third pick replaces the oldest; changing the statistic clears the picks | `app/web/src/__tests__/LeadersPage.test.tsx` |
 
 ## Regression tests for the design review findings
 

@@ -50,7 +50,10 @@ services:
     build:
       context: .
       dockerfile: docker/airflow/Dockerfile
-    command: standalone  # scheduler + webserver + SQLite metadata: local development only
+    # Scheduler + webserver + SQLite metadata (local development only).  The single-slot
+    # gold_release pool makes GOLD releases from different DAGs run one at a time.
+    entrypoint: ["/bin/bash", "-c"]
+    command: ["airflow db migrate && airflow pools set gold_release 1 'One GOLD release at a time' && exec airflow standalone"]
     depends_on:
       sqlserver: { condition: service_healthy }
     env_file: .env

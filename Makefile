@@ -1,4 +1,4 @@
-.PHONY: setup data legacy snowflake-account snowflake-migrate pipeline vendor-feed rosters test test-snowflake lint app-up platform-up
+.PHONY: setup data legacy snowflake-account snowflake-migrate pipeline vendor-feed rosters publish-rosters rollback-gold test test-snowflake lint app-up platform-up
 
 setup:            ## Python and Node dependencies
 	python -m pip install -r requirements-dev.txt
@@ -26,6 +26,12 @@ pipeline:         ## SQL Server -> BRONZE -> reconcile -> SILVER -> GOLD -> pari
 
 rosters:          ## MLB Stats API 40-man rosters for all clubs
 	python -m bbdp.pipelines mlb-rosters
+
+publish-rosters:  ## New GOLD release with today's CURRENT_ROSTERS (after make rosters)
+	python -m bbdp.pipelines publish-rosters
+
+rollback-gold:    ## Swap the previous GOLD release back in (until the next build starts)
+	python -m bbdp.pipelines rollback-gold
 
 test:             ## Suites that need no credentials: Python units, API (recorded results), web
 	python -m pytest -q

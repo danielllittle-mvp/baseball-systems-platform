@@ -14,13 +14,13 @@ It uses real public data: every MLB season from 1871 through 2025 (the Lahman Ba
 | Layered (medallion) architecture | Bronze keeps source records as received; silver types, deduplicates, and conforms; gold publishes consumer-ready tables |
 | Identifier reconciliation | Club, MLBAM, FanGraphs, Baseball-Reference, and Retrosheet ids matched one-to-one; conflicting or ambiguous matches are quarantined for data stewards rather than published |
 | Data quality | Nineteen SQL checks (completeness, validity, referential integrity, uniqueness, volume); ERROR checks block publishing, WARN checks alert |
-| Safe publishing | Gold is built in `GOLD_STAGING`, checked, then promoted with zero-copy clones, so consumers never read a partial or failed build |
+| Atomic releases | Gold is built and checked as a complete candidate in `GOLD_STAGING`, then published with a single schema swap, so consumers see the previous release or the new one, never a mix; the previous release is kept for a one-command rollback |
 | Orchestration | Airflow DAGs with retries and backoff, idempotent re-runs and backfills by batch, a reschedule-mode sensor for late vendor files, quarantine of invalid files, and failure alerts |
 | Snowflake operations | Least-privilege role hierarchy, future grants, managed-access schemas, workload-sized warehouses with auto-suspend and timeouts (including a separate, short-timeout warehouse for application reads), a resource monitor, and query-tuning and cost queries |
 | Infrastructure as code | Account objects and versioned schema migrations applied by script, with checksums that refuse edits to applied migrations |
 | Application | Node.js/TypeScript API (REST and GraphQL with DataLoader batching) reading Snowflake gold with a read-only role and a response cache, React/TypeScript front end with Tailwind CSS and D3 visualizations |
 | AI feature | Claude tool use over the API's own validated, read-only queries; every lookup is shown with the answer |
-| Engineering practice | About 50 automated tests, CI for every layer, containers, and architecture decision records |
+| Engineering practice | About 70 automated tests, CI for every layer, containers, and architecture decision records |
 
 ## Architecture
 
@@ -41,7 +41,7 @@ flowchart LR
   MS -- extract --> B
   VF -- validate / quarantine --> B
   API --> B
-  B -- reconcile gate --> S --> GS -- DQ gate, clone --> G
+  B -- reconcile gate --> S --> GS -- DQ gate, atomic swap --> G
   G --> APP[TypeScript API<br/>REST + GraphQL]
   O --> APP
   APP --> WEB[React app]
@@ -72,10 +72,10 @@ docs/                  Architecture, runbook, Snowflake operations, deployment, 
 
 1. Copy `.env.example` to `.env` and fill in Snowflake and SQL Server settings.  Key-pair authentication is preferred.
 2. `make platform-up` starts SQL Server and Airflow (http://localhost:8081).
-3. `make legacy` creates and loads the legacy database and its reporting views.
+3. `make legacy` creates the legacy database and its reporting views, then loads it all or nothing: every seed file is validated first, staged, and swapped in within one transaction.
 4. `make snowflake-account` (ACCOUNTADMIN) creates roles, warehouses, the resource monitor, and the database.
 5. `make snowflake-migrate` applies the versioned schema migrations.
-6. `make vendor-feed`, then `make pipeline`: load the identifier feed, then extract, load, reconcile, build, check, publish, and verify parity.
+6. `make vendor-feed`, then `make pipeline`: load the identifier feed, then extract, load, reconcile, build, check, publish a release, and verify parity.  `make rollback-gold` restores the previous release.
 7. `make app-up` starts the API (reading Snowflake gold with the read-only service user) and the web app at http://localhost:8080.  To run them outside containers: `cd app/api && npm run dev` and `cd app/web && npm run dev` (http://localhost:5173).
 
 The Airflow DAGs run the same steps on a schedule.  Operating procedures: [docs/runbook.md](docs/runbook.md).

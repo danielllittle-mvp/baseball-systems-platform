@@ -1,7 +1,7 @@
 """Daily SQL Server -> Snowflake migration pipeline.
 
 extract -> load_bronze -> reconcile (cutover gate) -> build_silver_gold (DQ gate,
-blue/green publish) -> report_parity
+atomic GOLD release swap) -> report_parity
 
 The batch id is the run's logical timestamp, so re-running or backfilling a date
 reprocesses exactly that batch; every step is idempotent for its batch.
@@ -47,7 +47,7 @@ def legacy_migration_daily():
 
         step_reconcile(batch_id, triggered_by="airflow")
 
-    @task(retries=1)
+    @task(retries=1, pool="gold_release")  # one GOLD release is built and published at a time
     def build_silver_gold(batch_id: str) -> list[str]:
         from bbdp.pipelines import step_build_and_publish
 

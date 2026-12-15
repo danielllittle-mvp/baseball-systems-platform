@@ -154,3 +154,20 @@ def test_roster_has_one_primary_position(conn):
                                  GROUP BY 1, 2, 3 HAVING COUNT(*) > 1)""",
     )
     assert dupes == 0
+
+
+# Runs last: publishing moves the candidate out of GOLD_STAGING.
+def test_zz_release_publish_and_rollback(conn):
+    from bbdp import transform
+
+    transform.publish_release(conn, BATCH)
+    assert scalar(conn, "SELECT RELEASE_ID FROM GOLD.RELEASE") == BATCH
+    assert scalar(conn, "SELECT COUNT(*) FROM GOLD.DATA_FRESHNESS") == len(transform.gold_tables())
+
+    second = "20261214T133000"
+    transform.candidate_from_published(conn)
+    transform.publish_release(conn, second)
+    assert scalar(conn, "SELECT RELEASE_ID FROM GOLD.RELEASE") == second
+
+    assert transform.rollback_release(conn) == BATCH
+    assert scalar(conn, "SELECT RELEASE_ID FROM GOLD.RELEASE") == BATCH

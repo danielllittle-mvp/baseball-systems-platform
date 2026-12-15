@@ -4,7 +4,9 @@
     python -m bbdp.pipelines legacy-migration --batch-id 20261214T230000   # re-run a batch
     python -m bbdp.pipelines vendor-register --feed-date 2026-12-14
     python -m bbdp.pipelines mlb-rosters --date 2026-12-14 [--team-id 108 --team-id 111]
+    python -m bbdp.pipelines publish-rosters             # new GOLD release with today's CURRENT_ROSTERS
     python -m bbdp.pipelines parity
+    python -m bbdp.pipelines rollback-gold               # swap the previous GOLD release back in
 
 Each step is a function so Airflow can run, retry, and backfill them individually.
 """
@@ -19,7 +21,7 @@ from datetime import date
 
 from bbdp import dq, extract, load_bronze, mlb_api, parity, reconcile, transform, vendor_feed
 from bbdp.config import get_settings
-from bbdp.connections import mssql, snowflake
+from bbdp.connections import mssql, snowflake, split_statements
 from bbdp.runlog import alert, new_batch_id, pipeline_run
 
 log = logging.getLogger("bbdp")
@@ -76,25 +78,62 @@ def step_build_and_publish(batch_id: str, triggered_by: str = "manual") -> list[
         with run.step("silver") as info:
             info["rows"] = transform.run_layer(conn, "silver", batch_id)
         with run.step("gold_staging") as info:
+            transform.begin_candidate(conn)
             info["rows"] = transform.run_layer(conn, "gold", batch_id, gold_schema="GOLD_STAGING")
         with run.step("data_quality") as info:
-            results = dq.run_checks(conn, dq.load_checks(), {"batch_id": batch_id, "gold": "GOLD_STAGING"})
-            dq.record_results(conn, run.run_id, results)
-            failed = [r for r in results if not r.passed]
-            info["rows"] = len(results)
-            info["message"] = f"{len(failed)} of {len(results)} checks failed"
-            for r in failed:
-                if not r.blocks_publish:
-                    alert(f"Data quality warning: {r.check.name}", f"{r.failing_rows} rows. {r.check.description}")
-            blocking = [r for r in results if r.blocks_publish]
-            if blocking:
-                names = ", ".join(f"{r.check.name} ({r.failing_rows})" for r in blocking)
-                raise DataQualityFailed(f"GOLD not published; blocking checks failed: {names}")
-        with run.step("publish_gold") as info:
-            published = transform.publish_gold(conn, batch_id)
+            _check_candidate(conn, run, batch_id, info)
+        with run.step("publish_release") as info:
+            published = transform.publish_release(conn, batch_id)
             info["rows"] = len(published)
-            info["message"] = ", ".join(published)
+            info["message"] = f"release {batch_id}: {len(published)} tables"
     return published
+
+
+def _check_candidate(conn, run, batch_id: str, info: dict) -> None:
+    """Run every data quality check against SILVER and the GOLD_STAGING candidate."""
+    results = dq.run_checks(conn, dq.load_checks(), {"batch_id": batch_id, "gold": "GOLD_STAGING"})
+    dq.record_results(conn, run.run_id, results)
+    failed = [r for r in results if not r.passed]
+    info["rows"] = len(results)
+    info["message"] = f"{len(failed)} of {len(results)} checks failed"
+    for r in failed:
+        if not r.blocks_publish:
+            alert(f"Data quality warning: {r.check.name}", f"{r.failing_rows} rows. {r.check.description}")
+    blocking = [r for r in results if r.blocks_publish]
+    if blocking:
+        names = ", ".join(f"{r.check.name} ({r.failing_rows})" for r in blocking)
+        raise DataQualityFailed(f"GOLD not published; blocking checks failed: {names}")
+
+
+def step_refresh_current_rosters(triggered_by: str = "manual") -> str:
+    """Publish a new release with today's rosters: clone the live release, rebuild CURRENT_ROSTERS, check, swap."""
+    release_id = new_batch_id()
+    sql = (transform.TRANSFORM_DIR / "gold" / "040_current_rosters.sql").read_text()
+    with snowflake(**TRANSFORMER) as conn, pipeline_run(conn, "rosters_release", release_id, triggered_by) as run:
+        with run.step("candidate_from_published"):
+            transform.candidate_from_published(conn)
+        with run.step("current_rosters") as info:
+            cur = conn.cursor()
+            statements = split_statements(transform.render(sql, release_id, "GOLD_STAGING"))
+            for statement in statements:
+                cur.execute(statement)
+            info["rows"] = len(statements)
+        with run.step("data_quality") as info:
+            _check_candidate(conn, run, release_id, info)
+        with run.step("publish_release") as info:
+            published = transform.publish_release(conn, release_id)
+            info["rows"] = len(published)
+            info["message"] = f"release {release_id}"
+    return release_id
+
+
+def rollback_gold(triggered_by: str = "manual") -> str:
+    """Swap the previous GOLD release back in (until the next build starts)."""
+    with snowflake(**TRANSFORMER) as conn, pipeline_run(conn, "rollback_release", None, triggered_by) as run:
+        with run.step("swap_previous_release") as info:
+            restored = transform.rollback_release(conn)
+            info["message"] = f"restored release {restored}"
+    return restored
 
 
 def step_parity(triggered_by: str = "manual") -> None:
@@ -221,7 +260,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("mlb-rosters")
     p.add_argument("--date", default=date.today().isoformat())
     p.add_argument("--team-id", type=int, action="append", help="MLB team id; repeat for several (default: all 30)")
+    sub.add_parser("publish-rosters")
     sub.add_parser("parity")
+    sub.add_parser("rollback-gold")
     args = parser.parse_args(argv)
 
     if args.command == "legacy-migration":
@@ -231,9 +272,13 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "mlb-rosters":
         teams = args.team_id or ALL_MLB_TEAM_IDS
         print(f"{mlb_rosters(date.fromisoformat(args.date), teams)} rosters loaded")
+    elif args.command == "publish-rosters":
+        print(f"release {step_refresh_current_rosters()} published")
     elif args.command == "parity":
         step_parity()
         print("Report parity: all metrics match")
+    elif args.command == "rollback-gold":
+        print(f"release {rollback_gold()} restored to GOLD")
     return 0
 
 

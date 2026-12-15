@@ -7,7 +7,7 @@
 | `BASEBALL_APP_READER` | Read `GOLD` and `OPS` | API service user |
 | `BASEBALL_ANALYST` | Read `SILVER` and `GOLD` (inherits app reader) | Analysts, research and development |
 | `BASEBALL_LOADER` | Write `BRONZE` and `OPS`, use the landing stage | Ingestion service user |
-| `BASEBALL_TRANSFORMER` | Read `BRONZE`; build `SILVER`, `GOLD_STAGING`, `GOLD`; write `OPS` | Transformation service user |
+| `BASEBALL_TRANSFORMER` | Read `BRONZE`; build `SILVER` and `GOLD_STAGING`; owns `GOLD` and `GOLD_STAGING` so it can publish releases by schema swap; write `OPS` | Transformation service user |
 | `BASEBALL_ENGINEER` | Owns the database; inherits all of the above; can create the transient CI test database | Data engineers, CI |
 
 All schemas use managed access, so only the schema owner grants on objects inside them.  Future grants cover tables created later, including those replaced on every build.
@@ -27,7 +27,7 @@ Separate warehouses keep interactive queries from queuing behind loads and make 
 * `BASEBALL_MONTHLY_RM` resource monitor across all three warehouses: notify at 75 percent, suspend at 100 percent, suspend immediately at 110 percent.
 * Auto-suspend at 60 seconds and statement timeouts on every warehouse.
 * All pipeline queries carry `QUERY_TAG = 'bbdp'` for attribution.
-* Gold is published by zero-copy clone, which uses no compute and no additional storage until data changes.
+* Gold is published by schema swap, a metadata operation that uses no compute, and partial refreshes start from a zero-copy clone of the live release.
 * Application reads are kept cheap: the API caches slow-changing queries for five minutes, Snowflake's result cache serves repeated identical queries without warehouse time, and the app warehouse suspends after 60 idle seconds ([decision 0009](decisions/0009-api-reads-snowflake-directly.md)).
 * `snowflake/ops/cost_monitoring.sql` attributes credits to the app warehouse separately, so the cost of interactive use is visible on its own.
 * Review: `snowflake/ops/cost_monitoring.sql`.

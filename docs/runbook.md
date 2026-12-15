@@ -26,7 +26,7 @@ Operating procedures for the scheduled pipelines.  Every run writes to `OPS.PIPE
 
 ## Alert: data quality check failed
 
-**ERROR severity:** gold was not published.  **WARN severity:** gold was published; the alert is informational.
+**ERROR severity:** the release was not published; consumers keep the current release.  **WARN severity:** the release was published; the alert is informational.
 
 1. Find the failing checks:
    ```sql
@@ -56,10 +56,10 @@ The file failed validation (header, blank keys, non-numeric ids, or a volume dro
 * Every step is idempotent for its batch or date: loads delete their own batch before `COPY ... FORCE = TRUE`, and gold is rebuilt from the reconciled batch.
 * Re-run a legacy batch: `python -m bbdp.pipelines legacy-migration --batch-id <batch>` (reuses the extract if present).
 * Rebuild roster history: `airflow dags backfill mlb_rosters_daily -s 2026-02-15 -e 2026-03-31`.
-* Roll back gold: Time Travel keeps one day of history (`DATA_RETENTION_TIME_IN_DAYS = 1`):
-  ```sql
-  CREATE OR REPLACE TABLE GOLD.<table> CLONE GOLD.<table> AT (OFFSET => -3600);
-  ```
+* Roll back the latest release: `python -m bbdp.pipelines rollback-gold` (or `make rollback-gold`).  It swaps the previous release, kept in `GOLD_STAGING`, back into `GOLD` and confirms the release id in `GOLD.RELEASE`.  Pause the `legacy_migration_daily` and `mlb_rosters_daily` DAGs first, because the next build overwrites `GOLD_STAGING`; once a newer build has started, rollback is refused.
+* Check which release is live: `SELECT * FROM GOLD.RELEASE;`
+* Restore an older state: re-run the batch that produced it, `python -m bbdp.pipelines legacy-migration --batch-id <batch>`.  Bronze keeps every batch, so the build, checks, and publish repeat for that batch and it becomes the live release.  Reconciliation runs again against the current SQL Server data, so if the source has changed since that batch, the run stops at the gate; fix forward with a new batch instead.  (Time Travel on individual tables is not a substitute: after each swap the name `GOLD.<table>` refers to a different table, and restoring tables one at a time would mix releases.)
+* Seed the legacy database again: `python -m bbdp.legacy load` validates every file first and replaces all tables in one transaction; a failure leaves the previous contents in place.
 
 ## Access and secrets
 

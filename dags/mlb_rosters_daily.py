@@ -1,4 +1,8 @@
-"""Daily MLB Stats API 40-man rosters for all 30 clubs -> BRONZE (JSON) -> GOLD.CURRENT_ROSTERS.
+"""Daily MLB Stats API 40-man rosters for all 30 clubs -> BRONZE (JSON) -> new GOLD release.
+
+The roster refresh publishes a complete GOLD release (the live release cloned, with a
+rebuilt CURRENT_ROSTERS) by the same checked, atomic schema swap as the daily migration.
+Both share the single-slot gold_release pool, so two releases are never built at once.
 
 Uses the run's logical date as the roster date, so `airflow dags backfill` can
 rebuild roster history for any range of dates (for example, all of spring training).
@@ -29,16 +33,11 @@ def mlb_rosters_daily():
 
         return mlb_rosters(date.fromisoformat(ds), ALL_MLB_TEAM_IDS, triggered_by="airflow")
 
-    @task
-    def refresh_current_rosters(_teams: int) -> None:
-        from bbdp.config import REPO_ROOT
-        from bbdp.connections import snowflake, split_statements
+    @task(pool="gold_release")
+    def refresh_current_rosters(_teams: int) -> str:
+        from bbdp.pipelines import step_refresh_current_rosters
 
-        sql = (REPO_ROOT / "snowflake" / "transform" / "gold" / "040_current_rosters.sql").read_text()
-        with snowflake(role="BASEBALL_ENGINEER", warehouse="BASEBALL_TRANSFORM_WH") as conn:
-            cur = conn.cursor()
-            for statement in split_statements(sql.replace("{{gold}}", "GOLD")):
-                cur.execute(statement)
+        return step_refresh_current_rosters(triggered_by="airflow")
 
     refresh_current_rosters(load_rosters("{{ ds }}"))
 

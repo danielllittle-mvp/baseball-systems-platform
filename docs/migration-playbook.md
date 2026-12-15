@@ -25,7 +25,7 @@ How a legacy report, model input, or application moves from SQL Server to Snowfl
 
 | T-SQL pattern | Snowflake approach |
 |---|---|
-| Procedure that truncates and reloads a reporting table | A gold SQL file, built in `GOLD_STAGING` and published by clone |
+| Procedure that truncates and reloads a reporting table | A gold SQL file, built in `GOLD_STAGING` and published with the rest of the release by schema swap |
 | Temporary tables between steps | Common table expressions, or `CREATE TEMPORARY TABLE` in the same session |
 | `ROW_NUMBER()` dedupe in a subquery | `QUALIFY ROW_NUMBER() OVER (...) = 1` |
 | Cursor loops | Set-based SQL; if unavoidable, a Python step in the pipeline |
@@ -34,4 +34,4 @@ How a legacy report, model input, or application moves from SQL Server to Snowfl
 
 ## Rollback
 
-During phases 5 and 6, rollback means pointing the consumer back at the legacy object, which is still loaded.  After retirement, rollback of a bad gold publish uses Time Travel (see the runbook).
+During phases 5 and 6, rollback means pointing the consumer back at the legacy object, which is still loaded.  After retirement, a bad gold release is rolled back with `rollback-gold`, which restores the previous release (see the runbook).

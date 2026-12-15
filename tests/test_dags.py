@@ -23,3 +23,11 @@ def test_reconciliation_gates_the_build():
     dag = DagBag(dag_folder=str(DAGS_DIR), include_examples=False).dags["legacy_migration_daily"]
     assert dag.get_task("build_silver_gold").upstream_task_ids == {"reconcile"}
     assert dag.get_task("reconcile").retries == 0
+
+
+def test_gold_releases_are_serialized_by_one_pool():
+    from airflow.models import DagBag
+
+    bag = DagBag(dag_folder=str(DAGS_DIR), include_examples=False)
+    assert bag.dags["legacy_migration_daily"].get_task("build_silver_gold").pool == "gold_release"
+    assert bag.dags["mlb_rosters_daily"].get_task("refresh_current_rosters").pool == "gold_release"

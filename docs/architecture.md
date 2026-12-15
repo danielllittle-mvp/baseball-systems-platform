@@ -7,7 +7,7 @@
 | Landing | `BRONZE.LANDING` stage | Extracted legacy files, vendor drops, API payloads | Files are immutable once loaded |
 | Bronze | `BRONZE` | Source records exactly as received, every column as text, plus `_BATCH_ID`, `_SOURCE_FILE`, `_SOURCE_ROW`, `_LOADED_AT` | Append-only by batch; a re-run replaces only its own batch |
 | Silver | `SILVER` | Typed, deduplicated, conformed records; player identifier cross-reference; exceptions for stewards | Built only from a batch that passed reconciliation |
-| Gold | `GOLD_STAGING`, then `GOLD` | Consumer-ready tables for reports, models, and applications | Published only when no ERROR data quality check failed |
+| Gold | `GOLD_STAGING` (candidate), `GOLD` (published) | Consumer-ready tables for reports, models, and applications, plus `RELEASE` and `DATA_FRESHNESS` | Published as one release by schema swap, only when no ERROR data quality check failed |
 | Operations | `OPS` | Pipeline and step runs, reconciliation, parity, data quality, feed arrivals, schema history | Written by every run; read by the data health page |
 
 Keeping every bronze column as text means a malformed source value can never fail a load.  Silver applies types with `TRY_CAST`, and a data quality check counts any value that failed to parse, so the problem is reported with its batch and source row instead of stopping ingestion.
@@ -31,7 +31,7 @@ sequenceDiagram
     alt blocking check failed
       AF-->>AF: fail, alert, GOLD unchanged
     else passed
-      AF->>SF: clone GOLD_STAGING tables into GOLD
+      AF->>SF: write RELEASE, grant read access, SWAP GOLD_STAGING WITH GOLD (atomic)
       AF->>MS: legacy report aggregates
       AF->>SF: GOLD aggregates (parity)
     end
@@ -49,6 +49,22 @@ Each legacy report has a gold rebuild and a parity specification (`bbdp/parity.p
 3. parity between the legacy view and the gold table holds within tolerance.
 
 Until then, consumers stay on the legacy view.  The migration therefore proceeds report by report, and each cutover is reversible by pointing the consumer back.
+
+## Publishing a release
+
+Gold is published as one release, never table by table ([decision 0003](decisions/0003-atomic-gold-releases.md)):
+
+1. A build starts by dropping `GOLD_STAGING.RELEASE`, which marks the schema as an incomplete candidate.
+2. Every gold table is rebuilt in `GOLD_STAGING`, and every data quality check runs against it.
+3. If no blocking check failed, the publish step confirms that every gold table is present, drops any table the SQL no longer builds, writes `DATA_FRESHNESS` and finally `RELEASE` (the release id is the batch id), and grants read access to the candidate.
+4. `ALTER SCHEMA GOLD_STAGING SWAP WITH GOLD` exchanges the two schemas in one metadata operation.  The step then confirms that `GOLD.RELEASE` names the new release and removes read access from the replaced release.
+5. The replaced release stays in `GOLD_STAGING` until the next build starts, so `rollback-gold` can swap it back.  Rollback is refused once a newer build has begun, because the schema no longer holds a complete release.
+
+The daily roster refresh publishes the same way: it clones the live release into `GOLD_STAGING` (zero-copy), rebuilds `CURRENT_ROSTERS`, runs the checks, and swaps.  Both DAGs use the single-slot `gold_release` Airflow pool, so two releases are never built at the same time.
+
+## Legacy seed load
+
+The legacy SQL Server database is seeded from public data (`python -m bbdp.legacy load`).  The load is all or nothing: every file is checked for existence, columns, and valid values before any statement runs; each file is loaded into a temporary staging table and its row count verified; then all targets are truncated and reloaded from staging inside one explicit transaction with `XACT_ABORT ON`, with row counts verified before commit.  Any failure rolls back, and the legacy tables keep their previous contents.
 
 ## Identifier reconciliation
 

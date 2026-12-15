@@ -15,7 +15,7 @@ import pytest
 from bbdp import pipelines
 
 REPO = Path(__file__).resolve().parent.parent
-DOCS = [*sorted((REPO / "docs").glob("*.md")), REPO / "README.md"]
+DOCS = [*sorted((REPO / "docs").glob("*.md")), REPO / "README.md", REPO / "CONTRIBUTING.md"]
 
 
 def doc_text() -> str:

@@ -26,6 +26,11 @@ class LegacyTable:
     bronze_name: str  # table in Snowflake BRONZE schema
     partition_column: str | None = "yearID"  # reconciliation grain
     measures: list[str] = field(default_factory=list)  # summed during reconciliation
+    # Source columns added after the table was first created in BRONZE (migration V002), with
+    # the migration that adds each one, for example {"newColumn": "V011__add_new_column.sql"}.
+    # V002 is never edited once applied, so it is generated without these columns, and each
+    # added column is created by its own ALTER TABLE migration (CONTRIBUTING.md).
+    added_columns: dict[str, str] = field(default_factory=dict)
 
     @property
     def legacy_fqn(self) -> str:

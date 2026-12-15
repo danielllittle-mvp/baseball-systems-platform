@@ -2,8 +2,10 @@
 
     python -m bbdp.ddl_gen > snowflake/migrations/V002__bronze_legacy_tables.sql
 
-The generated migration is committed; tests/test_ddl_gen.py fails CI if the
-catalog and the committed migration drift apart.
+The generated migration is committed; tests/test_platform_units.py fails CI if the
+catalog and the committed migration drift apart.  Applied migrations are never edited, so a
+source column added to the catalog later is listed in the table's `added_columns`, left out of
+V002, and created by its own migration (`added_column_ddl` gives the statement it must hold).
 """
 
 from __future__ import annotations
@@ -20,13 +22,18 @@ def bronze_ddl() -> str:
         "",
     ]
     for table in TABLES:
-        cols = [f"  {name.upper():<16} VARCHAR" for name in table.column_names]
+        cols = [f"  {name.upper():<16} VARCHAR" for name in table.column_names if name not in table.added_columns]
         cols += [f"  {name:<16} {sqltype}" for name, sqltype in BRONZE_METADATA_COLUMNS]
         parts.append(f"CREATE TABLE IF NOT EXISTS BRONZE.{table.bronze_name.upper()} (")
         parts.append(",\n".join(cols))
         parts.append(f") COMMENT = 'Raw extract of SQL Server {table.legacy_fqn}; append-only by _BATCH_ID';")
         parts.append("")
     return "\n".join(parts)
+
+
+def added_column_ddl(table, column: str) -> str:
+    """The statement a later migration uses to add a source column to a BRONZE table."""
+    return f"ALTER TABLE BRONZE.{table.bronze_name.upper()} ADD COLUMN IF NOT EXISTS {column.upper()} VARCHAR;"
 
 
 if __name__ == "__main__":

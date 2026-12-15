@@ -167,14 +167,15 @@ checks:
     layer: GOLD
     table: GOLD.TEAM_ROSTERS
     severity: ERROR
-    description: Every player with a pitching record for a team-season is a pitcher on that roster, whatever his primary position (two-way players and position players who pitched).
+    description: Every player with a pitching record for a team-season is a pitcher on that roster, whatever his primary position (two-way players and position players who pitched), and his pitching games and starts come from the pitching record, not from appearances at any position.
     sql: |
       SELECT COUNT(*) FROM (
-        SELECT PLAYER_ID, SEASON, TEAM_ID, SUM(G) AS G FROM SILVER.PITCHING
+        SELECT PLAYER_ID, SEASON, TEAM_ID, SUM(G) AS G, SUM(GS) AS GS FROM SILVER.PITCHING
         GROUP BY PLAYER_ID, SEASON, TEAM_ID HAVING SUM(G) > 0) AS s
       LEFT JOIN {{gold}}.TEAM_ROSTERS AS r
         ON r.PLAYER_ID = s.PLAYER_ID AND r.SEASON = s.SEASON AND r.TEAM_ID = s.TEAM_ID
       WHERE r.PITCHING_GAMES IS DISTINCT FROM s.G
+         OR r.PITCHING_GAMES_STARTED IS DISTINCT FROM s.GS
 
   - name: gold_latest_season_present
     layer: GOLD

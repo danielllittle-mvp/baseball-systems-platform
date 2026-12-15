@@ -96,8 +96,11 @@ export interface Franchise {
 
 export interface RosterPlayer {
   playerId: string; playerName: string; primaryPosition: string | null; games: number; gamesStarted: number;
-  /** Participation, independent of position (SR-001): a two-way player has both. */
-  battingGames: number | null; pitchingGames: number | null;
+  /**
+   * games and gamesStarted are overall appearances at any position.  Batting games, pitching
+   * games and pitching starts are counted within their own domain (SR-001, SR-002).
+   */
+  battingGames: number | null; pitchingGames: number | null; pitchingGamesStarted: number | null;
   atBats: number | null; hits: number | null; homeRuns: number | null; rbi: number | null; battingAvg: number | null;
   ipOuts: number | null; inningsPitched: number | null; era: number | null; pitchingStrikeouts: number | null; saves: number | null;
   bats: string | null; throws: string | null; mlbamId: number | null;

@@ -25,10 +25,13 @@ SELECT
     pp.PLAYER_ID,
     pe.NAME_FIRST || ' ' || pe.NAME_LAST AS PLAYER_NAME,
     pp.PRIMARY_POSITION,
-    pp.G_ALL                             AS GAMES,
-    pp.GS                                AS GAMES_STARTED,
-    COALESCE(pp.G_BATTING, b.G)          AS BATTING_GAMES,    -- games batted (appearances; batting record if absent)
-    p.G                                  AS PITCHING_GAMES,   -- games pitched, from the pitching record
+    -- Games are counted within their own domain (SR-002).  GAMES and GAMES_STARTED are overall
+    -- appearances at any position; pitching games and starts come from the pitching record.
+    pp.G_ALL                             AS GAMES,                  -- all games played
+    pp.GS                                AS GAMES_STARTED,          -- games started at any position
+    COALESCE(pp.G_BATTING, b.G)          AS BATTING_GAMES,          -- games batted (appearances; batting record if absent)
+    p.G                                  AS PITCHING_GAMES,         -- games pitched
+    p.GS                                 AS PITCHING_GAMES_STARTED, -- games started as pitcher
     b.AB  AS AT_BATS, b.H AS HITS, b.HR AS HOME_RUNS, b.RBI, b.BB AS WALKS, b.SO AS STRIKEOUTS,
     ROUND(b.H / NULLIF(b.AB, 0), 3)      AS BATTING_AVG,
     p.W   AS PITCHING_WINS, p.L AS PITCHING_LOSSES, p.SV AS SAVES,
@@ -43,7 +46,7 @@ LEFT JOIN (SELECT PLAYER_ID, SEASON, TEAM_ID, SUM(G) AS G, SUM(AB) AS AB, SUM(H)
                   SUM(BB) AS BB, SUM(SO) AS SO
            FROM SILVER.BATTING GROUP BY PLAYER_ID, SEASON, TEAM_ID) AS b
        ON b.PLAYER_ID = pp.PLAYER_ID AND b.SEASON = pp.SEASON AND b.TEAM_ID = pp.TEAM_ID
-LEFT JOIN (SELECT PLAYER_ID, SEASON, TEAM_ID, SUM(G) AS G, SUM(W) AS W, SUM(L) AS L, SUM(SV) AS SV, SUM(IP_OUTS) AS IP_OUTS,
+LEFT JOIN (SELECT PLAYER_ID, SEASON, TEAM_ID, SUM(G) AS G, SUM(GS) AS GS, SUM(W) AS W, SUM(L) AS L, SUM(SV) AS SV, SUM(IP_OUTS) AS IP_OUTS,
                   SUM(ER) AS ER, SUM(SO) AS SO
            FROM SILVER.PITCHING GROUP BY PLAYER_ID, SEASON, TEAM_ID) AS p
        ON p.PLAYER_ID = pp.PLAYER_ID AND p.SEASON = pp.SEASON AND p.TEAM_ID = pp.TEAM_ID;

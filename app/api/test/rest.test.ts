@@ -74,6 +74,18 @@ describe('teams', () => {
     assert.ok(players.filter((p) => p.primaryPosition === 'P').every((p) => (p.pitchingGames ?? 0) > 0));
   });
 
+  test('team roster counts pitching games and starts from the pitching record', async () => {
+    // SR-002: overall appearances (games, gamesStarted at any position) are not pitching games.
+    const [team] = (await request(app).get('/api/standings/2025').expect(200)).body;
+    const res = await request(app).get(`/api/teams/${team.teamId}/2025/roster`).expect(200);
+    const players = res.body.players as { games: number; pitchingGames: number | null; pitchingGamesStarted: number | null }[];
+    const pitched = players.filter((p) => (p.pitchingGames ?? 0) > 0);
+    assert.ok(pitched.length > 10);
+    assert.ok(pitched.every((p) => p.pitchingGamesStarted !== null && p.pitchingGamesStarted <= p.pitchingGames!));
+    assert.ok(pitched.every((p) => p.pitchingGames! <= p.games));
+    assert.ok(players.filter((p) => !p.pitchingGames).every((p) => p.pitchingGamesStarted === null));
+  });
+
   test('team roster lists position players before pitchers', async () => {
     const [team] = (await request(app).get('/api/standings/2025').expect(200)).body;
     const res = await request(app).get(`/api/teams/${team.teamId}/2025/roster`).expect(200);

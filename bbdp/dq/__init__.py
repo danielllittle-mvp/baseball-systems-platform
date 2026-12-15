@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,9 @@ class DQCheck:
     sql: str
     description: str = ""
     threshold: int = 0
+    # Kinds of release the check gates.  Checks that read SILVER or BRONZE gate full builds
+    # only; checks that read the candidate alone can also gate roster releases.
+    releases: tuple[str, ...] = ("FULL",)
 
     def render(self, variables: dict[str, str]) -> str:
         sql = self.sql
@@ -41,16 +45,29 @@ class DQResult:
         return not self.passed and self.check.severity == "ERROR"
 
 
-def load_checks(path: Path = CHECKS_FILE, layers: set[str] | None = None) -> list[DQCheck]:
+RELEASE_KINDS = {"FULL", "ROSTERS"}
+
+
+def load_checks(
+    path: Path = CHECKS_FILE, layers: set[str] | None = None, release_kind: str | None = None
+) -> list[DQCheck]:
     raw = yaml.safe_load(path.read_text())["checks"]
-    checks = [DQCheck(**{k: v for k, v in item.items()}) for item in raw]
+    checks = [DQCheck(**{k: (tuple(v) if k == "releases" else v) for k, v in item.items()}) for item in raw]
     names = [c.name for c in checks]
     if len(names) != len(set(names)):
         raise ValueError("Duplicate data quality check names")
     for c in checks:
         if c.severity not in {"ERROR", "WARN"}:
             raise ValueError(f"{c.name}: severity must be ERROR or WARN")
-    return [c for c in checks if layers is None or c.layer in layers]
+        if not set(c.releases) <= RELEASE_KINDS:
+            raise ValueError(f"{c.name}: releases must be drawn from {sorted(RELEASE_KINDS)}")
+        if "ROSTERS" in c.releases and re.search(r"\b(SILVER|BRONZE)\.", c.sql):
+            raise ValueError(f"{c.name}: a check that gates roster releases may read only the candidate")
+    return [
+        c
+        for c in checks
+        if (layers is None or c.layer in layers) and (release_kind is None or release_kind in c.releases)
+    ]
 
 
 def run_checks(conn, checks: list[DQCheck], variables: dict[str, str]) -> list[DQResult]:

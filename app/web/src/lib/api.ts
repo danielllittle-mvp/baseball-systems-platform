@@ -8,8 +8,14 @@ export interface PlayerSummary {
   throws: string | null;
   debutDate: string | null;
   lastSeason: number | null;
+  /** Team of the most recent playing stint (a traded player's last team is the one he finished with). */
   lastTeamId: string | null;
   lastFranchiseId: string | null;
+  /** Team he appeared for most in his last season. */
+  primaryTeamId?: string | null;
+  /** Current roster membership, from the MLB Stats API rosters, as of rosterAsOfDate. */
+  currentTeamId?: string | null;
+  rosterAsOfDate?: string | null;
   mlbamId: number | null;
 }
 
@@ -102,7 +108,11 @@ export interface LeaderRow {
 export interface Leaders { season: number; stat: string; label: string; rows: LeaderRow[] }
 
 export interface OpsSummary {
-  freshness: { tableName: string; rowCount: number; lastRefreshedAt: string; sourceBatchId: string }[];
+  /** Lineage: one row per GOLD table and source.  A table republished without being rebuilt
+   *  keeps its source batch and dates; releaseId and publishedAt say when it was republished. */
+  freshness: { tableName: string; source: string; sourceBatchId: string | null; sourceEffectiveDate: string | null;
+    sourceExtractedAt: string | null; transformedAt: string | null; rowCount: number; releaseId: string;
+    publishedAt: string | null }[];
   runs: { runId: string; pipeline: string; batchId: string | null; triggeredBy: string; startedAt: string;
     finishedAt: string | null; status: string; message: string | null }[];
   dataQuality: { checkName: string; layer: string; tableName: string; severity: 'ERROR' | 'WARN';

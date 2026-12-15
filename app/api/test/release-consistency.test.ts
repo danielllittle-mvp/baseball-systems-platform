@@ -10,7 +10,8 @@ import { RELEASE_SQL } from '../src/release.js';
 
 /** A stand-in for Snowflake whose GOLD release can be swapped mid-test. */
 function fakeGold() {
-  const state = { release: 'R1', leaderQueries: 0, releaseQueries: 0 };
+  // swaps: releases to publish, one each time a player profile is read (a publish mid-request)
+  const state = { release: 'R1', leaderQueries: 0, releaseQueries: 0, swaps: [] as string[] };
   const db: DataSource = {
     name: 'fake',
     async query<T>(sql: string): Promise<T[]> {
@@ -22,7 +23,13 @@ function fakeGold() {
         state.leaderQueries += 1;
         return [{ playerId: 'p1', playerName: 'Leader', value: state.release === 'R1' ? 50 : 60 }] as T[];
       }
-      if (sql.includes('FROM GOLD.DIM_PLAYER WHERE PLAYER_ID = ?')) return [{ playerId: 'p1', lastRelease: state.release }] as T[];
+      if (sql.includes('FROM GOLD.DIM_PLAYER WHERE PLAYER_ID = ?')) {
+        const read = state.release;
+        const next = state.swaps.shift();
+        if (next) state.release = next; // published right after the profile was read
+        return [{ playerId: 'p1', lastRelease: read }] as T[];
+      }
+      if (sql.includes('FROM GOLD.PLAYER_CAREER_BATTING')) return [{ playerId: 'p1', release: state.release }] as T[];
       return [];
     },
     async close() {},
@@ -77,8 +84,37 @@ test('release checks before queries are limited to one a second', async () => {
   await request(app).get(leaders).expect(200);
   clock.t += 2000;
   const before = state.releaseQueries;
-  await Promise.all([1, 2, 3].map((n) => request(app).get(`/api/players/abcdeab0${n}`).expect(200)));
+  await Promise.all(['abc', 'abd', 'abe'].map((q) => request(app).get(`/api/players?q=${q}`).expect(200)));
   assert.ok(state.releaseQueries - before <= 1, `expected at most one more release check, saw ${state.releaseQueries - before}`);
+});
+
+// Design review DA-007: a response built from several queries never mixes two releases.
+test('a player profile read across a publish is re-read from the new release', async () => {
+  const { db, state } = fakeGold();
+  const app = appOn(db);
+  state.swaps = ['R2']; // R2 goes live after the profile query and before the career query
+  const res = await request(app).get('/api/players/abcdeab01').expect(200);
+  assert.equal(res.body.profile.lastRelease, 'R2');
+  assert.equal(res.body.career.batting.release, 'R2');
+  assert.equal(res.headers['x-gold-release'], 'R2'); // the release the whole response came from
+});
+
+test('a response that cannot be read from one release is refused, not mixed', async () => {
+  const { db, state } = fakeGold();
+  const app = appOn(db);
+  state.swaps = ['R2', 'R3']; // published again during the retry
+  const res = await request(app).get('/api/players/abcdeab01').expect(503);
+  assert.match(res.body.error, /republished/);
+  assert.equal(res.headers['retry-after'], '1');
+});
+
+test('a profile read with no publish in between needs no retry', async () => {
+  const { db, state } = fakeGold();
+  const app = appOn(db);
+  const res = await request(app).get('/api/players/abcdeab01').expect(200);
+  assert.equal(res.body.profile.lastRelease, 'R1');
+  assert.equal(res.body.career.batting.release, 'R1');
+  assert.equal(state.swaps.length, 0);
 });
 
 test('the liveness check is not labeled with a release', async () => {

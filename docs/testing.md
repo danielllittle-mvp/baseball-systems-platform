@@ -17,7 +17,7 @@
 | Missing legacy CSV | Existing records preserved; no statement reaches the database | `tests/test_legacy_loader.py::test_missing_file_changes_nothing` |
 | Invalid CSV header | Load rejected before any statement | `tests/test_legacy_loader.py::test_missing_column_changes_nothing`, `::test_invalid_value_changes_nothing` |
 | Failed insert halfway through load | Previous data restored (one transaction, rolled back) | `tests/test_legacy_loader.py::test_failure_during_reload_rolls_back_every_table`, `::test_failure_while_staging_never_truncates` |
-| Failed gold publication | Previous complete release remains live | `tests/test_gold_release.py::test_any_failure_before_or_during_the_swap_leaves_gold_unchanged`, `::test_incomplete_candidate_is_never_published` |
+| Failed gold publication | Previous complete release remains live; staging locked; outcome recorded | `tests/test_gold_release.py::test_any_failure_before_or_during_the_swap_leaves_gold_unchanged`, `::test_incomplete_candidate_is_never_published` |
 | Failed report parity | Publication prevented | `tests/test_parity_gate.py::test_parity_mismatch_stops_the_release`, `::test_parity_runs_on_the_candidate_before_the_swap` |
 | Repeated batch execution | No duplicate records; a failed or short re-run keeps the previous rows | `tests/test_bronze_loads.py::test_repeated_batch_execution_never_duplicates_rows`, `::test_a_failed_reload_keeps_the_previous_rows`, `::test_a_short_load_is_rolled_back` |
 | Late vendor submission | Recorded as LATE and alerted once; the sensor waits without holding a worker | `tests/test_bronze_loads.py::test_a_late_vendor_feed_is_recorded_and_alerted_once`, `tests/test_dags.py::test_a_late_vendor_feed_triggers_the_lateness_alert` |
@@ -26,6 +26,19 @@
 | Rapid player searches | Latest search results displayed, even if an older response arrives last | `app/web/src/__tests__/hooks.test.tsx` |
 | Snowflake unavailable | 503 with a meaningful message and retry hint (REST); `SERVICE_UNAVAILABLE` (GraphQL); other errors stay masked | `app/api/test/unavailable.test.ts` |
 | New data published | Cached results refreshed; responses name their release; the web app reloads the page as a whole | `app/api/test/release-consistency.test.ts`, `app/api/test/release.test.ts`, `app/web/src/__tests__/release.test.ts` |
+
+## Regression tests for the design review findings
+
+| Finding | Expected behavior | Test |
+|---|---|---|
+| DA-001: rollback after a failed publication | The failed release is recorded `FAILED` and never promoted; rollback goes only to the release recorded as live before | `tests/test_gold_release.py::test_rollback_after_a_failed_swap_never_promotes_the_failed_release`, `::test_a_rolled_back_release_cannot_be_rolled_forward_again`, `::test_rollback_is_refused_when_the_live_release_has_no_recorded_predecessor` |
+| DA-002: staging grants after a failed swap | `GOLD_STAGING` is locked and verified after failures before and after the swap; an ambiguous failure is confirmed from `GOLD.RELEASE` | `tests/test_gold_release.py::test_a_failure_before_the_swap_leaves_staging_unreadable`, `::test_an_ambiguous_failure_after_the_swap_is_confirmed_and_staging_locked`, `::test_a_failed_revoke_after_a_successful_swap_is_reported_and_settled_later`, `::test_a_release_left_prepared_by_a_crash_is_settled_from_what_gold_serves` |
+| DA-003: last team of a traded player | Last team is the final stint's team; primary and current team are separate attributes | `tests/test_transforms_snowflake.py::test_last_team_follows_the_final_stint_not_the_most_games`; check `gold_last_team_is_latest_stint` |
+| DA-004: team home run rankings | Stints with the same team are combined before ranking | `tests/test_transforms_snowflake.py::test_hr_leaders_combine_stints_with_the_same_team`; checks `gold_hr_leaders_*`; `tests/test_parity_gate.py::test_hr_leaderboard_correction_is_accepted_and_documented` |
+| DA-005: freshness of roster-only releases | Lineage per table and source; cloned tables keep their source batch and dates | `tests/test_gold_release.py::test_roster_refresh_keeps_the_lineage_of_tables_it_did_not_rebuild`, `::test_full_build_lineage_names_every_source_of_every_table` |
+| DA-006: roster identities across releases | Rosters resolve players through the candidate's `DIM_PLAYER`; roster releases run only candidate-only checks | Check `gold_current_roster_players_in_release`; `tests/test_platform_units.py::test_roster_releases_run_only_checks_that_read_the_candidate` |
+| DA-007: responses spanning a publication | Multi-query responses come from one release, retried once, otherwise 503 | `app/api/test/release-consistency.test.ts` (`a player profile read across a publish...`, `a response that cannot be read from one release...`) |
+| DA-008: aggregated parity | Season, team-season and player-season comparisons catch offsetting errors | `tests/test_parity_gate.py::test_offsetting_player_errors_are_caught_although_every_total_matches`, `::test_a_row_missing_on_one_side_blocks` |
 
 ## Conventions
 

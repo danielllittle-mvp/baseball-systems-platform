@@ -7,6 +7,7 @@
     python -m bbdp.pipelines publish-rosters             # new GOLD release with today's CURRENT_ROSTERS
     python -m bbdp.pipelines parity                      # ad hoc: legacy reports vs the live GOLD release
     python -m bbdp.pipelines rollback-gold               # swap the previous GOLD release back in
+    python -m bbdp.pipelines release-status              # confirm the live release after an unclear failure
 
 Each step is a function so Airflow can run, retry, and backfill them individually.
 """
@@ -90,7 +91,14 @@ def step_build_and_publish(batch_id: str, triggered_by: str = "manual") -> list[
         with run.step("report_parity") as info, mssql() as ms:
             _parity_gate(ms, conn, run.run_id, "GOLD_STAGING", info)
         with run.step("publish_release") as info:
-            published = transform.publish_release(conn, batch_id)
+            published = transform.publish_release(
+                conn,
+                batch_id,
+                kind="FULL",
+                rebuilt_sources=transform.FULL_BUILD,
+                legacy_batch_id=batch_id,
+                validation="Data quality (all checks) and legacy report parity passed",
+            )
             info["rows"] = len(published)
             info["message"] = f"release {batch_id}: {len(published)} tables"
     return published
@@ -112,9 +120,15 @@ def _parity_gate(ms, conn, run_id: str, gold_schema: str, info: dict) -> None:
         raise ReconciliationFailed(f"Report parity failed; release not published, current GOLD kept.\n{detail}")
 
 
-def _check_candidate(conn, run, batch_id: str, info: dict) -> None:
-    """Run every data quality check against SILVER and the GOLD_STAGING candidate."""
-    results = dq.run_checks(conn, dq.load_checks(), {"batch_id": batch_id, "gold": "GOLD_STAGING"})
+def _check_candidate(conn, run, batch_id: str, info: dict, release_kind: str = "FULL") -> None:
+    """Run the data quality checks for this kind of release against the GOLD_STAGING candidate.
+
+    A full build runs every check (SILVER and GOLD).  A roster release runs only the checks
+    marked for it, which read the candidate alone: SILVER may already hold a newer build
+    that failed its own gates, and must not influence a release cloned from the live one.
+    """
+    checks = dq.load_checks(release_kind=release_kind)
+    results = dq.run_checks(conn, checks, {"batch_id": batch_id, "gold": "GOLD_STAGING"})
     dq.record_results(conn, run.run_id, results)
     failed = [r for r in results if not r.passed]
     info["rows"] = len(results)
@@ -129,7 +143,11 @@ def _check_candidate(conn, run, batch_id: str, info: dict) -> None:
 
 
 def step_refresh_current_rosters(triggered_by: str = "manual") -> str:
-    """Publish a new release with today's rosters: clone the live release, rebuild CURRENT_ROSTERS, check, swap."""
+    """Publish a new release with today's rosters: clone the live release, rebuild the roster data, check, swap.
+
+    The roster SQL resolves players through the candidate's own DIM_PLAYER (cloned from the
+    live release), never through SILVER, so rosters and players always come from one release.
+    """
     release_id = new_batch_id()
     sql = (transform.TRANSFORM_DIR / "gold" / "040_current_rosters.sql").read_text()
     with snowflake(**TRANSFORMER) as conn, pipeline_run(conn, "rosters_release", release_id, triggered_by) as run:
@@ -142,9 +160,15 @@ def step_refresh_current_rosters(triggered_by: str = "manual") -> str:
                 cur.execute(statement)
             info["rows"] = len(statements)
         with run.step("data_quality") as info:
-            _check_candidate(conn, run, release_id, info)
+            _check_candidate(conn, run, release_id, info, release_kind="ROSTERS")
         with run.step("publish_release") as info:
-            published = transform.publish_release(conn, release_id)
+            published = transform.publish_release(
+                conn,
+                release_id,
+                kind="ROSTERS",
+                rebuilt_sources=transform.ROSTER_REFRESH,
+                validation="Roster data quality checks passed (no legacy report changes)",
+            )
             info["rows"] = len(published)
             info["message"] = f"release {release_id}"
     return release_id
@@ -157,6 +181,15 @@ def rollback_gold(triggered_by: str = "manual") -> str:
             restored = transform.rollback_release(conn)
             info["message"] = f"restored release {restored}"
     return restored
+
+
+def release_status(triggered_by: str = "manual") -> dict:
+    """Confirm which release GOLD serves, lock GOLD_STAGING, and settle unrecorded outcomes."""
+    with snowflake(**TRANSFORMER) as conn, pipeline_run(conn, "release_status", None, triggered_by) as run:
+        with run.step("reconcile_release_state") as info:
+            state = transform.reconcile_release_state(conn)
+            info["message"] = f"live {state['live']}; GOLD_STAGING holds {state['staged']} ({state['staged_status']})"
+    return state
 
 
 def step_parity(triggered_by: str = "manual") -> None:
@@ -284,6 +317,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("publish-rosters")
     sub.add_parser("parity")
     sub.add_parser("rollback-gold")
+    sub.add_parser("release-status")
     args = parser.parse_args(argv)
 
     if args.command == "legacy-migration":
@@ -300,6 +334,9 @@ def main(argv: list[str] | None = None) -> int:
         print("Report parity: all metrics match")
     elif args.command == "rollback-gold":
         print(f"release {rollback_gold()} restored to GOLD")
+    elif args.command == "release-status":
+        state = release_status()
+        print(f"GOLD serves {state['live']}; GOLD_STAGING holds {state['staged']} ({state['staged_status']}), locked")
     return 0
 
 

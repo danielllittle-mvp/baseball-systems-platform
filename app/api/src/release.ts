@@ -12,6 +12,8 @@ export interface ReleaseWatcher {
   refresh(options?: { maxAgeMs?: number }): Promise<void>;
   /** The live release id as last observed, or null before the first successful check. */
   current(): string | null;
+  /** Check GOLD.RELEASE now (no caching of the check) and return the live release id. */
+  confirm(): Promise<string | null>;
 }
 
 /**
@@ -69,7 +71,45 @@ export function createReleaseWatcher({
       return inFlight;
     },
     current: () => release,
+    async confirm() {
+      if (inFlight) await inFlight;
+      checkedAt = now();
+      await check();
+      return release;
+    },
   };
+}
+
+/** GOLD was republished more than once while one request was being answered. */
+export class ReleaseChangedError extends Error {
+  constructor() {
+    super('The data was republished while this request was answered.  Try again.');
+    this.name = 'ReleaseChangedError';
+  }
+}
+
+/**
+ * Runs a read that issues several queries (a player profile with career totals, a team
+ * roster with its leaders) so that every part comes from one GOLD release.
+ *
+ * The live release is confirmed immediately before and after the read.  If both checks name
+ * the same release, every query ran while that release was live, because a publish is one
+ * atomic swap.  If a publish happened in between, the cache has already been cleared and the
+ * read is repeated, once; a second publish during the retry is reported rather than mixed.
+ * The release returned is the one the whole response came from.
+ */
+export async function withinOneRelease<T>(
+  watcher: ReleaseWatcher,
+  read: () => Promise<T>,
+  attempts = 2,
+): Promise<{ value: T; release: string | null }> {
+  for (let attempt = 1; ; attempt += 1) {
+    const before = await watcher.confirm();
+    const value = await read();
+    const after = await watcher.confirm();
+    if (before === after) return { value, release: after };
+    if (attempt >= attempts) throw new ReleaseChangedError();
+  }
 }
 
 /** Confirm the live release before a query reaches the database: at most once a second. */

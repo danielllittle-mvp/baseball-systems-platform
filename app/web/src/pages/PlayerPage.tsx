@@ -46,11 +46,19 @@ export function PlayerPage() {
             Born {date(p.birthDate)}{p.birthCity ? `, ${p.birthCity}` : ''}{p.birthCountry ? `, ${p.birthCountry}` : ''}
           </p>
         </div>
-        {p.lastTeamId && p.lastSeason && (
-          <Link className="text-sm text-field underline" to={`/teams/${p.lastTeamId}/${p.lastSeason}`}>
-            {p.lastSeason} {p.lastTeamId} roster
-          </Link>
-        )}
+        <div className="flex flex-col items-end gap-1 text-sm">
+          {p.lastTeamId && p.lastSeason && (
+            <Link className="text-field underline" to={`/teams/${p.lastTeamId}/${p.lastSeason}`}>
+              {p.lastSeason} {p.lastTeamId} roster
+            </Link>
+          )}
+          {p.primaryTeamId && p.primaryTeamId !== p.lastTeamId && (
+            <span className="text-slate-600">Most games in {p.lastSeason}: {p.primaryTeamId}</span>
+          )}
+          {p.currentTeamId && (
+            <span className="text-slate-600">Current roster: {p.currentTeamId} (as of {date(p.rosterAsOfDate)})</span>
+          )}
+        </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">

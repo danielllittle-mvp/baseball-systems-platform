@@ -36,6 +36,14 @@ const typeDefs = /* GraphQL */ `
     birthDate: String
     debutDate: String
     lastSeason: Int
+    "Team of the player's most recent playing stint (a traded player's last team is the one he finished with)."
+    lastTeamId: String
+    "Team he appeared for most in his last season."
+    primaryTeamId: String
+    "Current roster membership (MLB Stats API rosters); null when not on a current roster."
+    currentTeamId: String
+    "Date of the roster that currentTeamId comes from."
+    rosterAsOfDate: String
     ids: PlayerIds!
     careerBatting: CareerBatting
     careerPitching: CareerPitching

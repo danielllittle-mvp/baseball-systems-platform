@@ -177,6 +177,31 @@ def test_roster_has_one_primary_position(conn):
     assert dupes == 0
 
 
+def test_last_team_follows_the_final_stint_not_the_most_games(conn):
+    # alexasc01 pitched 19 games for COL, then 2 for SFN in 2025, his last season (DA-003).
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT LAST_SEASON, LAST_TEAM_ID, PRIMARY_TEAM_ID FROM GOLD_STAGING.DIM_PLAYER WHERE PLAYER_ID = 'alexasc01'"
+    )
+    assert tuple(cur.fetchone()) == (2025, "SFN", "COL")
+
+
+def test_hr_leaders_combine_stints_with_the_same_team(conn):
+    # alcanse01 had two 2022 stints with ARI (1 and 5 home runs) around one with SDN (DA-004).
+    rows = scalar(
+        conn,
+        "SELECT COUNT(*) FROM GOLD_STAGING.TEAM_SEASON_HR_LEADERS "
+        "WHERE SEASON = 2022 AND TEAM_ID = 'ARI' AND PLAYER_ID = 'alcanse01' AND HOME_RUNS <> 6",
+    )
+    assert rows == 0
+    dupes = scalar(
+        conn,
+        """SELECT COUNT(*) FROM (SELECT SEASON, TEAM_ID, PLAYER_ID FROM GOLD_STAGING.TEAM_SEASON_HR_LEADERS
+                                 GROUP BY 1, 2, 3 HAVING COUNT(*) > 1)""",
+    )
+    assert dupes == 0
+
+
 # Runs last: publishing moves the candidate out of GOLD_STAGING.
 def test_zz_release_publish_and_rollback(conn):
     from bbdp import transform
@@ -195,12 +220,34 @@ def test_zz_release_publish_and_rollback(conn):
         "WHERE TABLE_SCHEMA = 'SILVER' AND TABLE_NAME = 'SCOUTING_REPORTS'"
     )
     assert cur.fetchone()[0] == 0
-    assert scalar(conn, "SELECT COUNT(*) FROM GOLD.DATA_FRESHNESS") == len(transform.gold_tables())
+    pairs = sum(len(sources) for sources in transform.TABLE_SOURCES.values())
+    assert scalar(conn, "SELECT COUNT(*) FROM GOLD.DATA_FRESHNESS") == pairs
+    assert scalar(conn, "SELECT STATUS FROM OPS.RELEASE_HISTORY WHERE RELEASE_ID = %s", (BATCH,)) == "PUBLISHED"
 
+    # A roster-only release keeps the legacy lineage of the tables it cloned.
     second = "20261214T133000"
     transform.candidate_from_published(conn)
-    transform.publish_release(conn, second)
+    transform.publish_release(conn, second, kind="ROSTERS", rebuilt_sources=transform.ROSTER_REFRESH)
     assert scalar(conn, "SELECT RELEASE_ID FROM GOLD.RELEASE") == second
+    assert (
+        scalar(
+            conn,
+            "SELECT SOURCE_BATCH_ID FROM GOLD.DATA_FRESHNESS WHERE TABLE_NAME = 'GOLD.PLAYER_SEASON_BATTING'",
+        )
+        == BATCH
+    )
+
+    # Staging is locked after every swap.
+    cur.execute("SHOW GRANTS ON TABLE GOLD_STAGING.PLAYER_SEASON_BATTING")
+    cols = [c[0].lower() for c in cur.description]
+    assert not [
+        r
+        for r in cur.fetchall()
+        if r[cols.index("privilege")] == "SELECT" and r[cols.index("grantee_name")] in transform.READER_ROLES
+    ]
 
     assert transform.rollback_release(conn) == BATCH
     assert scalar(conn, "SELECT RELEASE_ID FROM GOLD.RELEASE") == BATCH
+    assert scalar(conn, "SELECT STATUS FROM OPS.RELEASE_HISTORY WHERE RELEASE_ID = %s", (second,)) == "ROLLED_BACK"
+    with pytest.raises(transform.ReleaseError, match="rollback refused"):
+        transform.rollback_release(conn)  # the withdrawn release is never promoted again

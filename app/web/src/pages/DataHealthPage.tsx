@@ -1,7 +1,7 @@
 import { DataTable } from '../components/DataTable';
 import { Badge, Card, ErrorState, Loading, Stat } from '../components/ui';
 import { api, type OpsSummary } from '../lib/api';
-import { dateTime, int } from '../lib/format';
+import { date, dateTime, int } from '../lib/format';
 import { useAsync } from '../lib/hooks';
 
 type DQ = OpsSummary['dataQuality'][number];
@@ -56,11 +56,14 @@ export function DataHealthPage() {
             ]} />
         </Card>
         <Card title="Published GOLD tables">
-          <DataTable dense rows={freshness} rowKey={(r) => r.tableName}
+          <DataTable dense rows={freshness} rowKey={(r) => `${r.tableName}-${r.source}`}
             columns={[
               { key: 't', header: 'Table', value: (r) => r.tableName },
+              { key: 's', header: 'Source', value: (r) => r.source },
+              { key: 'd', header: 'Data as of', value: (r) => r.sourceEffectiveDate, render: (r) => date(r.sourceEffectiveDate) },
+              { key: 'x', header: 'Built', value: (r) => r.transformedAt, render: (r) => dateTime(r.transformedAt) },
+              { key: 'p', header: 'Published', value: (r) => r.publishedAt, render: (r) => dateTime(r.publishedAt) },
               { key: 'n', header: 'Rows', value: (r) => r.rowCount, render: (r) => int(r.rowCount), align: 'right' },
-              { key: 'at', header: 'Refreshed', value: (r) => r.lastRefreshedAt, render: (r) => dateTime(r.lastRefreshedAt) },
             ]} />
         </Card>
         <Card title="Vendor feed arrivals">

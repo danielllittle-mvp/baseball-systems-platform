@@ -12,3 +12,4 @@
 | [0008](0008-plain-sql-and-python-over-a-framework.md) | Plain SQL and Python for transformations | Accepted |
 | [0009](0009-api-reads-snowflake-directly.md) | The API reads Snowflake directly | Accepted |
 | [0010](0010-authentication-roles-and-scouting-separation.md) | Authentication, roles, and separation of scouting data | Accepted |
+| [0011](0011-parity-is-not-correctness.md) | Migration parity and baseball correctness are validated separately | Accepted |

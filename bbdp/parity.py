@@ -10,6 +10,19 @@ A deliberate difference (for example, the migration corrects a known legacy defe
 would otherwise block every release, so it must be approved explicitly in
 ACCEPTED_DIFFERENCES, with a reason and an approver.  Approved differences are
 recorded as ACCEPTED, with the reason in NOTE; they never become silent.
+
+Totals alone can hide offsetting errors (one player's home runs credited to another
+leaves every sum intact), so parity runs at several levels:
+
+  Level 1-3  table availability, row counts and aggregate totals      SPECS
+  Level 4    each season and each team-season                         DETAIL_SPECS
+  Level 5    each player-season in the most recent seasons, and every DETAIL_SPECS
+             multi-stint player-season (traded players: the riskiest rows)
+  Level 6    baseball business rules, independent of the legacy       bbdp/dq/checks.yml
+             reports (parity cannot catch a defect both systems share)
+
+Exhaustive row-level reconciliation of all history is a later step; the targeted
+player-season comparisons cover the recent data consumers use most and the known edge cases.
 """
 
 from __future__ import annotations
@@ -69,6 +82,96 @@ SPECS = [
 
 
 @dataclass(frozen=True)
+class DetailSpec:
+    """A keyed comparison: the same rows on both sides, matched on `keys`, every value compared."""
+
+    name: str
+    level: str  # season, team-season, player-season
+    legacy_report: str
+    gold_table: str
+    keys: tuple[str, ...]
+    values: tuple[str, ...]
+    legacy_sql: str  # selects keys then values, in order
+    gold_sql: str  # the same, with {table} for the GOLD or GOLD_STAGING table
+
+
+_BATTING_VALUES = (
+    "games",
+    "at_bats",
+    "hits",
+    "home_runs",
+    "rbi",
+    "walks",
+    "strikeouts",
+    "plate_appearances",
+    "batting_avg",
+)
+_BATTING_COLUMNS = "player_id, season, " + ", ".join(_BATTING_VALUES)
+_GOLD_BATTING_COLUMNS = "PLAYER_ID, SEASON, " + ", ".join(
+    {
+        "games": "GAMES",
+        "at_bats": "AT_BATS",
+        "hits": "HITS",
+        "home_runs": "HOME_RUNS",
+        "rbi": "RBI",
+        "walks": "WALKS",
+        "strikeouts": "STRIKEOUTS",
+        "plate_appearances": "PLATE_APPEARANCES",
+        "batting_avg": "BATTING_AVG",
+    }[v]
+    for v in _BATTING_VALUES
+)
+RECENT_SEASONS = 3
+
+DETAIL_SPECS = [
+    DetailSpec(
+        "batting_by_season",
+        "season",
+        "reports.vw_player_season_batting",
+        "GOLD.PLAYER_SEASON_BATTING",
+        ("season",),
+        ("player_seasons", "hits", "home_runs", "plate_appearances"),
+        "SELECT season, COUNT_BIG(*), SUM(CAST(hits AS BIGINT)), SUM(CAST(home_runs AS BIGINT)), "
+        "SUM(CAST(plate_appearances AS BIGINT)) FROM reports.vw_player_season_batting GROUP BY season",
+        "SELECT SEASON, COUNT(*), SUM(HITS), SUM(HOME_RUNS), SUM(PLATE_APPEARANCES) FROM {table} GROUP BY SEASON",
+    ),
+    DetailSpec(
+        "team_seasons",
+        "team-season",
+        "reports.vw_team_season_summary",
+        "GOLD.TEAM_SEASON_SUMMARY",
+        ("season", "team_id"),
+        ("wins", "losses", "run_differential", "win_pct"),
+        "SELECT season, team_id, wins, losses, run_differential, win_pct FROM reports.vw_team_season_summary",
+        "SELECT SEASON, TEAM_ID, WINS, LOSSES, RUN_DIFFERENTIAL, WIN_PCT FROM {table}",
+    ),
+    DetailSpec(
+        "recent_player_seasons",
+        "player-season",
+        "reports.vw_player_season_batting",
+        "GOLD.PLAYER_SEASON_BATTING",
+        ("player_id", "season"),
+        _BATTING_VALUES,
+        f"SELECT {_BATTING_COLUMNS} FROM reports.vw_player_season_batting "
+        f"WHERE season > (SELECT MAX(season) - {RECENT_SEASONS} FROM reports.vw_player_season_batting)",
+        f"SELECT {_GOLD_BATTING_COLUMNS} FROM {{table}} "
+        f"WHERE SEASON > (SELECT MAX(SEASON) - {RECENT_SEASONS} FROM {{table}})",
+    ),
+    DetailSpec(
+        "multi_stint_player_seasons",
+        "player-season",
+        "reports.vw_player_season_batting",
+        "GOLD.PLAYER_SEASON_BATTING",
+        ("player_id", "season"),
+        _BATTING_VALUES,
+        f"SELECT {_BATTING_COLUMNS} FROM reports.vw_player_season_batting WHERE stints > 1",
+        f"SELECT {_GOLD_BATTING_COLUMNS} FROM {{table}} WHERE STINTS > 1",
+    ),
+]
+MAX_RECORDED_DIFFERENCES = 25  # per comparison; the count of differing keys is always recorded
+
+
+@dataclass(frozen=True)
 class AcceptedDifference:
     """A reviewed, approved difference between a legacy report metric and its rebuild."""
 
@@ -83,13 +186,23 @@ class AcceptedDifference:
         return f"Accepted difference: {self.reason} (approved by {self.approved_by}, {self.approved_on})"
 
 
-# Changes to this list go through code review.  Empty: every metric must match.
-ACCEPTED_DIFFERENCES: list[AcceptedDifference] = []
+# Changes to this list go through code review.
+_HR_LEADERS_CORRECTION = (
+    "GOLD combines a player's stints with the same team in one season before ranking; the legacy "
+    "view ranks each stint separately, listing such players twice and below their true total "
+    "(design review DA-004).  Correctness is verified by the gold_hr_leaders_* business-rule checks"
+)
+ACCEPTED_DIFFERENCES: list[AcceptedDifference] = [
+    AcceptedDifference(
+        "reports.vw_team_season_hr_leaders", metric, _HR_LEADERS_CORRECTION, "Daniel Little", "2026-12-14"
+    )
+    for metric in ("row_count", "sum_home_runs", "rank_1_rows")
+]
 
 
 @dataclass(frozen=True)
 class ParityResult:
-    spec: ParitySpec
+    spec: ParitySpec | DetailSpec
     metric: str
     legacy: Decimal | None
     snowflake: Decimal | None
@@ -140,6 +253,8 @@ def run_parity(mssql_conn, sf_conn, run_id: str, gold_schema: str = "GOLD") -> l
         ms_row, sf_row = ms_cur.fetchone(), sf_cur.fetchone()
         for i, name in enumerate(names):
             results.append(ParityResult(spec, name, _dec(ms_row[i]), _dec(sf_row[i]), _accepted(spec, name)))
+    for detail in DETAIL_SPECS:
+        results.extend(_compare_detail(ms_cur, sf_cur, detail, gold_schema))
     for r in results:
         sf_cur.execute(
             "INSERT INTO OPS.PARITY_RESULTS (RUN_ID, LEGACY_REPORT, GOLD_TABLE, METRIC, LEGACY_VALUE, "
@@ -157,3 +272,37 @@ def run_parity(mssql_conn, sf_conn, run_id: str, gold_schema: str = "GOLD") -> l
             ),
         )
     return results
+
+
+def _key(values) -> str:
+    return "/".join(str(v).strip() for v in values)
+
+
+def _compare_detail(ms_cur, sf_cur, spec: DetailSpec, gold_schema: str) -> list[ParityResult]:
+    """Match rows on their keys and compare every value; record the count and the first differences."""
+    width = len(spec.keys)
+    ms_cur.execute(spec.legacy_sql)
+    legacy = {_key(r[:width]): r[width:] for r in ms_cur.fetchall()}
+    sf_cur.execute(spec.gold_sql.format(table=spec.gold_table.replace("GOLD.", f"{gold_schema}.", 1)))
+    gold = {_key(r[:width]): r[width:] for r in sf_cur.fetchall()}
+
+    examples: list[ParityResult] = []
+    differing = 0
+    for key in sorted(legacy.keys() | gold.keys()):
+        if key not in legacy or key not in gold:
+            presence = (_dec(int(key in legacy)), _dec(int(key in gold)))
+            found = [ParityResult(spec, f"{spec.name}[{key}].present", *presence)]
+        else:
+            found = [
+                ParityResult(spec, f"{spec.name}[{key}].{column}", _dec(lv), _dec(gv))
+                for column, lv, gv in zip(spec.values, legacy[key], gold[key], strict=True)
+            ]
+            found = [r for r in found if not r.matches]
+        if found:
+            differing += 1
+            examples.extend(found[: max(0, MAX_RECORDED_DIFFERENCES - len(examples))])
+    summary = [
+        ParityResult(spec, f"{spec.name}.keys_compared", _dec(len(legacy)), _dec(len(gold))),
+        ParityResult(spec, f"{spec.name}.differing_keys", _dec(0), _dec(differing), _accepted(spec, spec.name)),
+    ]
+    return summary + examples

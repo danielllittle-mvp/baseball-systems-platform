@@ -125,3 +125,17 @@ def test_data_quality_checks_are_well_formed():
     assert len(checks) >= 15
     assert any(c.severity == "ERROR" and c.layer == "GOLD" for c in checks)
     assert all(c.sql.strip().upper().startswith("SELECT") for c in checks)
+
+
+def test_roster_releases_run_only_checks_that_read_the_candidate(tmp_path):
+    roster_checks = load_checks(release_kind="ROSTERS")
+    assert {c.name for c in roster_checks} >= {"gold_current_roster_players_in_release"}
+    assert all("SILVER." not in c.sql and "BRONZE." not in c.sql for c in roster_checks)
+    assert len(load_checks(release_kind="FULL")) == len(load_checks())
+    bad = tmp_path / "checks.yml"
+    bad.write_text(
+        "checks:\n  - {name: x, layer: GOLD, table: T, severity: ERROR, releases: [ROSTERS],"
+        " sql: 'SELECT COUNT(*) FROM SILVER.PEOPLE'}\n"
+    )
+    with pytest.raises(ValueError, match="only the candidate"):
+        load_checks(bad)

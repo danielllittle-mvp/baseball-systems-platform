@@ -21,7 +21,7 @@ It uses real public data: every MLB season from 1871 through 2025 (the Lahman Ba
 | Application | Node.js/TypeScript API (REST and GraphQL with DataLoader batching) reading Snowflake gold with a read-only role and a response cache, React/TypeScript front end with Tailwind CSS and D3 visualizations |
 | Access control | OpenID Connect sign-in verified by the API, four roles (viewer, scouting, ops, assistant) enforced on REST, GraphQL, and assistant tools, scouting separated in Snowflake by role, structured audit events, and localhost-only port bindings for local use |
 | AI feature | Claude tool use over the API's own validated, read-only queries; every lookup is shown with the answer |
-| Engineering practice | About 120 automated tests, CI for every layer, containers, and architecture decision records |
+| Engineering practice | About 140 automated tests, CI for every layer, containers, and architecture decision records |
 
 ## Architecture
 

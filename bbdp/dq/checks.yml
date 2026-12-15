@@ -183,3 +183,127 @@ checks:
     sql: |
       SELECT CASE WHEN (SELECT MAX(SEASON) FROM {{gold}}.PLAYER_SEASON_BATTING)
                      = (SELECT MAX(SEASON) FROM SILVER.BATTING) THEN 0 ELSE 1 END
+
+  # ---------- GOLD: baseball business rules ----------
+  # Independent of the legacy reports: legacy parity shows the migration reproduces the old
+  # numbers; these show the numbers are right.  Both can be wrong in the same way (DA-004).
+
+  - name: gold_hr_leaders_one_row_per_player_team_season
+    layer: GOLD
+    table: GOLD.TEAM_SEASON_HR_LEADERS
+    severity: ERROR
+    description: >-
+      A player appears at most once in a team-season leaderboard, even with several stints
+      for that team (traded away and back).
+    sql: |
+      SELECT COUNT(*) FROM (
+        SELECT SEASON, TEAM_ID, PLAYER_ID FROM {{gold}}.TEAM_SEASON_HR_LEADERS
+        GROUP BY SEASON, TEAM_ID, PLAYER_ID HAVING COUNT(*) > 1)
+
+  - name: gold_hr_leaders_match_team_totals
+    layer: GOLD
+    table: GOLD.TEAM_SEASON_HR_LEADERS
+    severity: ERROR
+    description: Leaderboard home runs equal the player's total for that team-season, all stints combined.
+    sql: |
+      SELECT COUNT(*) FROM {{gold}}.TEAM_SEASON_HR_LEADERS l
+      JOIN (SELECT SEASON, TEAM_ID, PLAYER_ID, SUM(HR) AS HR FROM SILVER.BATTING
+            GROUP BY SEASON, TEAM_ID, PLAYER_ID) b
+        ON b.SEASON = l.SEASON AND b.TEAM_ID = l.TEAM_ID AND b.PLAYER_ID = l.PLAYER_ID
+      WHERE b.HR <> l.HOME_RUNS
+
+  - name: gold_hr_leaders_rank_by_total
+    layer: GOLD
+    table: GOLD.TEAM_SEASON_HR_LEADERS
+    severity: ERROR
+    description: No player outside a leaderboard hit more home runs for that team-season than its last entry.
+    sql: |
+      SELECT COUNT(*) FROM (
+        SELECT b.SEASON, b.TEAM_ID, b.PLAYER_ID, SUM(b.HR) AS HR FROM SILVER.BATTING b
+        GROUP BY b.SEASON, b.TEAM_ID, b.PLAYER_ID) t
+      JOIN (SELECT SEASON, TEAM_ID, MIN(HOME_RUNS) AS CUTOFF FROM {{gold}}.TEAM_SEASON_HR_LEADERS
+            GROUP BY SEASON, TEAM_ID) c ON c.SEASON = t.SEASON AND c.TEAM_ID = t.TEAM_ID
+      LEFT JOIN {{gold}}.TEAM_SEASON_HR_LEADERS l
+        ON l.SEASON = t.SEASON AND l.TEAM_ID = t.TEAM_ID AND l.PLAYER_ID = t.PLAYER_ID
+      WHERE l.PLAYER_ID IS NULL AND t.HR > c.CUTOFF
+
+  - name: gold_player_season_hr_equals_stint_sum
+    layer: GOLD
+    table: GOLD.PLAYER_SEASON_BATTING
+    severity: ERROR
+    description: A player's season home runs and hits equal the sum of his stints.
+    sql: |
+      SELECT COUNT(*) FROM {{gold}}.PLAYER_SEASON_BATTING g
+      JOIN (SELECT PLAYER_ID, SEASON, SUM(HR) AS HR, SUM(H) AS H FROM SILVER.BATTING
+            GROUP BY PLAYER_ID, SEASON) s ON s.PLAYER_ID = g.PLAYER_ID AND s.SEASON = g.SEASON
+      WHERE s.HR <> g.HOME_RUNS OR s.H <> g.HITS
+
+  - name: gold_last_team_is_latest_stint
+    layer: GOLD
+    table: GOLD.DIM_PLAYER
+    severity: ERROR
+    description: >-
+      A player's last team is the team of his final stint in his last season (cross-checked
+      against the season tables, which derive it independently), not the team with the most games.
+    sql: |
+      SELECT COUNT(*) FROM {{gold}}.DIM_PLAYER d
+      LEFT JOIN {{gold}}.PLAYER_SEASON_BATTING b ON b.PLAYER_ID = d.PLAYER_ID AND b.SEASON = d.LAST_SEASON
+      LEFT JOIN {{gold}}.PLAYER_SEASON_PITCHING p ON p.PLAYER_ID = d.PLAYER_ID AND p.SEASON = d.LAST_SEASON
+      WHERE d.LAST_SEASON IS NOT NULL
+        AND NOT COALESCE(d.LAST_TEAM_ID = b.LAST_TEAM_ID, FALSE)   -- final batting stint
+        AND NOT COALESCE(d.LAST_TEAM_ID = p.LAST_TEAM_ID, FALSE)   -- or final pitching stint
+
+  - name: gold_primary_team_played_last_season
+    layer: GOLD
+    table: GOLD.DIM_PLAYER
+    severity: ERROR
+    description: A player's primary team is a team he appeared for in his last season.
+    sql: |
+      SELECT COUNT(*) FROM {{gold}}.DIM_PLAYER d
+      LEFT JOIN {{gold}}.TEAM_ROSTERS r
+        ON r.PLAYER_ID = d.PLAYER_ID AND r.SEASON = d.LAST_SEASON AND r.TEAM_ID = d.PRIMARY_TEAM_ID
+      WHERE d.PRIMARY_TEAM_ID IS NOT NULL AND r.PLAYER_ID IS NULL
+
+  - name: gold_innings_pitched_notation
+    layer: GOLD
+    table: GOLD.PLAYER_SEASON_PITCHING
+    severity: ERROR
+    description: Innings pitched use baseball notation (the digit after the point is 0, 1 or 2 outs) and agree with IP_OUTS.
+    sql: |
+      SELECT COUNT(*) FROM {{gold}}.PLAYER_SEASON_PITCHING
+      WHERE MOD(INNINGS_PITCHED * 10, 10) NOT IN (0, 1, 2)
+         OR FLOOR(INNINGS_PITCHED) * 3 + MOD(INNINGS_PITCHED * 10, 10) <> IP_OUTS
+
+  # ---------- GOLD: current rosters (gate roster-only releases too) ----------
+  - name: gold_current_roster_players_in_release
+    layer: GOLD
+    table: GOLD.CURRENT_ROSTERS
+    severity: ERROR
+    releases: [FULL, ROSTERS]
+    description: >-
+      Every roster entry marked as having a legacy record resolves to a player in the same
+      release's DIM_PLAYER (rosters never reference another release's identities).
+    sql: |
+      SELECT COUNT(*) FROM {{gold}}.CURRENT_ROSTERS c
+      LEFT JOIN {{gold}}.DIM_PLAYER d ON d.PLAYER_ID = c.PLAYER_ID
+      WHERE c.HAS_LEGACY_RECORD AND d.PLAYER_ID IS NULL
+
+  - name: gold_current_team_on_current_roster
+    layer: GOLD
+    table: GOLD.DIM_PLAYER
+    severity: ERROR
+    releases: [FULL, ROSTERS]
+    description: A player's current team and roster date come from a current roster entry of the same release.
+    sql: |
+      SELECT COUNT(*) FROM {{gold}}.DIM_PLAYER d
+      LEFT JOIN {{gold}}.CURRENT_ROSTERS c
+        ON c.PLAYER_ID = d.PLAYER_ID AND c.MLB_TEAM_ID = d.CURRENT_MLB_TEAM_ID AND c.ROSTER_DATE = d.ROSTER_AS_OF_DATE
+      WHERE d.ROSTER_AS_OF_DATE IS NOT NULL AND c.PLAYER_ID IS NULL
+
+  - name: gold_current_rosters_mapped_to_franchise
+    layer: GOLD
+    table: GOLD.CURRENT_ROSTERS
+    severity: ERROR
+    releases: [FULL, ROSTERS]
+    description: Every current roster belongs to a known franchise.
+    sql: SELECT COUNT(*) FROM {{gold}}.CURRENT_ROSTERS WHERE FRANCHISE_ID IS NULL

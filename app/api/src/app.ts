@@ -9,7 +9,7 @@ import { authenticate, hasRole, requireRole, type AuthConfig, type TokenVerifier
 import type { Cache } from './cache.js';
 import { DataUnavailableError, type DataSource } from './db/types.js';
 import { createGraphQL } from './graphql.js';
-import { createReleaseWatcher, releaseAwareSource } from './release.js';
+import { createReleaseWatcher, releaseAwareSource, ReleaseChangedError, withinOneRelease } from './release.js';
 import { BATTING_STATS, PITCHING_STATS, createRepository } from './repository.js';
 import { HttpError, franchiseId, parse, playerId, schemas, season, teamId } from './validation.js';
 
@@ -96,7 +96,8 @@ export function createApp({
   // page holds data from two releases and reload it.
   app.use('/api', (_req, res, next) => {
     release.refresh().then(() => {
-      const label = () => res.setHeader('X-Gold-Release', release.current() ?? 'unknown');
+      // A multi-query response records the release it was verified against (oneRelease).
+      const label = () => res.setHeader('X-Gold-Release', res.locals.release ?? release.current() ?? 'unknown');
       label();
       const json = res.json.bind(res);
       res.json = (body) => {
@@ -127,16 +128,24 @@ export function createApp({
     res.json(await repo.searchPlayers(parse(schemas.playerSearch, req.query)));
   }));
 
+  /** Answer a multi-query read from a single GOLD release, and label the response with it. */
+  const oneRelease = async <T>(res: Response, read: () => Promise<T>): Promise<T> => {
+    const { value, release: verified } = await withinOneRelease(release, read);
+    res.locals.release = verified;
+    return value;
+  };
+
   app.get('/api/players/:playerId', route(async (req, res) => {
     const id = parse(playerId, req.params.playerId);
-    const player = await repo.player(id, access(req));
+    const player = await oneRelease(res, () => repo.player(id, access(req)));
     if (!player) throw notFound('Player');
     if ('scouting' in player) audit({ event: 'scouting_read', user: req.user?.id ?? null, via: 'rest', playerId: id });
     res.json(player);
   }));
 
   app.get('/api/players/:playerId/seasons', route(async (req, res) => {
-    res.json(await repo.playerSeasons(parse(playerId, req.params.playerId)));
+    const id = parse(playerId, req.params.playerId);
+    res.json(await oneRelease(res, () => repo.playerSeasons(id)));
   }));
 
   app.get('/api/standings/:season', route(async (req, res) => {
@@ -144,7 +153,8 @@ export function createApp({
   }));
 
   app.get('/api/franchises/:franchiseId', route(async (req, res) => {
-    const franchise = await repo.franchise(parse(franchiseId, req.params.franchiseId));
+    const id = parse(franchiseId, req.params.franchiseId);
+    const franchise = await oneRelease(res, () => repo.franchise(id));
     if (!franchise) throw notFound('Franchise');
     res.json(franchise);
   }));
@@ -155,7 +165,7 @@ export function createApp({
 
   app.get('/api/teams/:teamId/:season/roster', route(async (req, res) => {
     const [team, year] = [parse(teamId, req.params.teamId), parse(season, req.params.season)];
-    const roster = await repo.roster(team, year, access(req));
+    const roster = await oneRelease(res, () => repo.roster(team, year, access(req)));
     if (!roster) throw notFound('Team season');
     if (access(req).scouting) audit({ event: 'scouting_read', user: req.user?.id ?? null, via: 'rest', teamId: team, season: year });
     res.json(roster);
@@ -211,6 +221,10 @@ export function createApp({
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
 
   app.use((err: Error & { status?: number; details?: string[] }, req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof ReleaseChangedError) {
+      res.status(503).set('Retry-After', '1').json({ error: err.message });
+      return;
+    }
     if (err instanceof DataUnavailableError) {
       log.error?.(JSON.stringify({ path: req.originalUrl, error: 'data warehouse unavailable', cause: String(err.cause) }));
       res.status(503).set('Retry-After', '30').json({ error: err.message });

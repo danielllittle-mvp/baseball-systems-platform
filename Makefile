@@ -1,4 +1,4 @@
-.PHONY: venv setup data check-data smoke legacy snowflake-account snowflake-migrate pipeline vendor-feed rosters publish-rosters rollback-gold test test-snowflake lint app-up platform-up
+.PHONY: venv setup data check-data smoke legacy snowflake-account snowflake-migrate pipeline vendor-feed rosters publish-rosters rollback-gold release-status test test-snowflake lint app-up platform-up
 
 # Run the Python targets inside the virtual environment (source .venv/bin/activate),
 # or override: make setup PYTHON=/path/to/python
@@ -47,6 +47,9 @@ publish-rosters:  ## New GOLD release with today's CURRENT_ROSTERS (after make r
 
 rollback-gold:    ## Swap the previous GOLD release back in (until the next build starts)
 	$(PYTHON) -m bbdp.pipelines rollback-gold
+
+release-status:   ## Confirm the live GOLD release, lock GOLD_STAGING, settle unrecorded outcomes
+	$(PYTHON) -m bbdp.pipelines release-status
 
 test:             ## Suites that need no credentials: Python units, API (recorded results), web
 	$(PYTHON) -m pytest -q

@@ -72,7 +72,7 @@ export function createRepository(
       const [rows, total] = await Promise.all([
         db.query(
           `SELECT PLAYER_ID, PLAYER_NAME, PRIMARY_POSITION, BATS, THROWS, DEBUT_DATE, LAST_SEASON,
-                  LAST_TEAM_ID, LAST_FRANCHISE_ID, MLBAM_ID
+                  LAST_TEAM_ID, LAST_FRANCHISE_ID, PRIMARY_TEAM_ID, CURRENT_TEAM_ID, ROSTER_AS_OF_DATE, MLBAM_ID
            FROM GOLD.DIM_PLAYER ${where}
            ORDER BY LAST_SEASON DESC NULLS LAST, PLAYER_NAME
            LIMIT ${limit} OFFSET ${offset}`,
@@ -209,7 +209,12 @@ export function createRepository(
 
     async opsSummary() {
       const [freshness, runs, dataQuality, reconciliation, feeds, idExceptions] = await Promise.all([
-        db.query('SELECT * FROM GOLD.DATA_FRESHNESS ORDER BY TABLE_NAME'),
+        // Lineage per table and source; PUBLISHED_AT comes from the release history.
+      db.query(
+        `SELECT f.*, h.PUBLISHED_AT FROM GOLD.DATA_FRESHNESS f
+         LEFT JOIN OPS.RELEASE_HISTORY h ON h.RELEASE_ID = f.RELEASE_ID
+         ORDER BY f.TABLE_NAME, f.SOURCE`,
+      ),
         db.query('SELECT * FROM OPS.PIPELINE_RUNS ORDER BY STARTED_AT DESC LIMIT 20'),
         db.query(
           `SELECT * FROM OPS.DQ_RESULTS

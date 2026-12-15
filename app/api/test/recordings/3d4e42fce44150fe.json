@@ -1,0 +1,160 @@
+{
+ "sql": "SELECT f.*, h.PUBLISHED_AT FROM GOLD.DATA_FRESHNESS f LEFT JOIN OPS.RELEASE_HISTORY h ON h.RELEASE_ID = f.RELEASE_ID ORDER BY f.TABLE_NAME, f.SOURCE",
+ "binds": [],
+ "rows": [
+  {
+   "tableName": "GOLD.DIM_PLAYER",
+   "source": "LEGACY_DB",
+   "sourceBatchId": "20261214T120000",
+   "sourceEffectiveDate": null,
+   "sourceExtractedAt": null,
+   "transformedAt": "2026-12-15T00:10:43.000Z",
+   "rowCount": 2374,
+   "releaseId": "20261214T120000",
+   "publishedAt": null
+  },
+  {
+   "tableName": "GOLD.DIM_PLAYER",
+   "source": "VENDOR_REGISTER",
+   "sourceBatchId": "20261214T120000",
+   "sourceEffectiveDate": null,
+   "sourceExtractedAt": null,
+   "transformedAt": "2026-12-15T00:10:43.000Z",
+   "rowCount": 2374,
+   "releaseId": "20261214T120000",
+   "publishedAt": null
+  },
+  {
+   "tableName": "GOLD.DIM_PLAYER",
+   "source": "MLB_ROSTERS",
+   "sourceBatchId": "20261214T120000",
+   "sourceEffectiveDate": null,
+   "sourceExtractedAt": null,
+   "transformedAt": "2026-12-15T00:10:43.000Z",
+   "rowCount": 2374,
+   "releaseId": "20261214T120000",
+   "publishedAt": null
+  },
+  {
+   "tableName": "GOLD.FRANCHISES",
+   "source": "LEGACY_DB",
+   "sourceBatchId": "20261214T120000",
+   "sourceEffectiveDate": null,
+   "sourceExtractedAt": null,
+   "transformedAt": "2026-12-15T00:10:43.000Z",
+   "rowCount": 30,
+   "releaseId": "20261214T120000",
+   "publishedAt": null
+  },
+  {
+   "tableName": "GOLD.PLAYER_CAREER_BATTING",
+   "source": "LEGACY_DB",
+   "sourceBatchId": "20261214T120000",
+   "sourceEffectiveDate": null,
+   "sourceExtractedAt": null,
+   "transformedAt": "2026-12-15T00:10:43.000Z",
+   "rowCount": 2374,
+   "releaseId": "20261214T120000",
+   "publishedAt": null
+  },
+  {
+   "tableName": "GOLD.PLAYER_CAREER_PITCHING",
+   "source": "LEGACY_DB",
+   "sourceBatchId": "20261214T120000",
+   "sourceEffectiveDate": null,
+   "sourceExtractedAt": null,
+   "transformedAt": "2026-12-15T00:10:43.000Z",
+   "rowCount": 1512,
+   "releaseId": "20261214T120000",
+   "publishedAt": null
+  },
+  {
+   "tableName": "GOLD.PLAYER_ID_EXCEPTIONS",
+   "source": "LEGACY_DB",
+   "sourceBatchId": "20261214T120000",
+   "sourceEffectiveDate": null,
+   "sourceExtractedAt": null,
+   "transformedAt": "2026-12-15T00:10:43.000Z",
+   "rowCount": 0,
+   "releaseId": "20261214T120000",
+   "publishedAt": null
+  },
+  {
+   "tableName": "GOLD.PLAYER_ID_EXCEPTIONS",
+   "source": "VENDOR_REGISTER",
+   "sourceBatchId": "20261214T120000",
+   "sourceEffectiveDate": null,
+   "sourceExtractedAt": null,
+   "transformedAt": "2026-12-15T00:10:43.000Z",
+   "rowCount": 0,
+   "releaseId": "20261214T120000",
+   "publishedAt": null
+  },
+  {
+   "tableName": "GOLD.PLAYER_SEASON_BATTING",
+   "source": "LEGACY_DB",
+   "sourceBatchId": "20261214T120000",
+   "sourceEffectiveDate": null,
+   "sourceExtractedAt": null,
+   "transformedAt": "2026-12-15T00:10:43.000Z",
+   "rowCount": 5876,
+   "releaseId": "20261214T120000",
+   "publishedAt": null
+  },
+  {
+   "tableName": "GOLD.PLAYER_SEASON_PITCHING",
+   "source": "LEGACY_DB",
+   "sourceBatchId": "20261214T120000",
+   "sourceEffectiveDate": null,
+   "sourceExtractedAt": null,
+   "transformedAt": "2026-12-15T00:10:43.000Z",
+   "rowCount": 3462,
+   "releaseId": "20261214T120000",
+   "publishedAt": null
+  },
+  {
+   "tableName": "GOLD.SCOUTING_LATEST",
+   "source": "LEGACY_DB",
+   "sourceBatchId": "20261214T120000",
+   "sourceEffectiveDate": null,
+   "sourceExtractedAt": null,
+   "transformedAt": "2026-12-15T00:10:43.000Z",
+   "rowCount": 2070,
+   "releaseId": "20261214T120000",
+   "publishedAt": null
+  },
+  {
+   "tableName": "GOLD.TEAM_ROSTERS",
+   "source": "LEGACY_DB",
+   "sourceBatchId": "20261214T120000",
+   "sourceEffectiveDate": null,
+   "sourceExtractedAt": null,
+   "transformedAt": "2026-12-15T00:10:43.000Z",
+   "rowCount": 6633,
+   "releaseId": "20261214T120000",
+   "publishedAt": null
+  },
+  {
+   "tableName": "GOLD.TEAM_SEASON_HR_LEADERS",
+   "source": "LEGACY_DB",
+   "sourceBatchId": "20261214T120000",
+   "sourceEffectiveDate": null,
+   "sourceExtractedAt": null,
+   "transformedAt": "2026-12-15T00:10:43.000Z",
+   "rowCount": 397,
+   "releaseId": "20261214T120000",
+   "publishedAt": null
+  },
+  {
+   "tableName": "GOLD.TEAM_SEASON_SUMMARY",
+   "source": "LEGACY_DB",
+   "sourceBatchId": "20261214T120000",
+   "sourceEffectiveDate": null,
+   "sourceExtractedAt": null,
+   "transformedAt": "2026-12-15T00:10:43.000Z",
+   "rowCount": 120,
+   "releaseId": "20261214T120000",
+   "publishedAt": null
+  }
+ ]
+}

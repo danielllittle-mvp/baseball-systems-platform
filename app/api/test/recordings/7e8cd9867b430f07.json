@@ -1,5 +1,5 @@
 {
- "sql": "SELECT PLAYER_ID, PLAYER_NAME, PRIMARY_POSITION, BATS, THROWS, DEBUT_DATE, LAST_SEASON, LAST_TEAM_ID, LAST_FRANCHISE_ID, MLBAM_ID FROM GOLD.DIM_PLAYER WHERE LOWER(PLAYER_NAME) LIKE ? OR LOWER(PLAYER_ID) LIKE ? ORDER BY LAST_SEASON DESC NULLS LAST, PLAYER_NAME LIMIT 5 OFFSET 0",
+ "sql": "SELECT PLAYER_ID, PLAYER_NAME, PRIMARY_POSITION, BATS, THROWS, DEBUT_DATE, LAST_SEASON, LAST_TEAM_ID, LAST_FRANCHISE_ID, PRIMARY_TEAM_ID, CURRENT_TEAM_ID, ROSTER_AS_OF_DATE, MLBAM_ID FROM GOLD.DIM_PLAYER WHERE LOWER(PLAYER_NAME) LIKE ? OR LOWER(PLAYER_ID) LIKE ? ORDER BY LAST_SEASON DESC NULLS LAST, PLAYER_NAME LIMIT 10 OFFSET 0",
  "binds": [
   "%henderson%",
   "%henderson%"
@@ -15,7 +15,10 @@
    "lastSeason": 2025,
    "lastTeamId": "BAL",
    "lastFranchiseId": "BAL",
-   "mlbamId": 683002
+   "mlbamId": 683002,
+   "primaryTeamId": null,
+   "currentTeamId": null,
+   "rosterAsOfDate": null
   },
   {
    "playerId": "hendelo01",
@@ -27,7 +30,10 @@
    "lastSeason": 2025,
    "lastTeamId": "MIL",
    "lastFranchiseId": "MIL",
-   "mlbamId": 701656
+   "mlbamId": 701656,
+   "primaryTeamId": null,
+   "currentTeamId": null,
+   "rosterAsOfDate": null
   }
  ]
 }

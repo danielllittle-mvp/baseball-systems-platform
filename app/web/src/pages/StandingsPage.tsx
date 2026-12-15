@@ -4,7 +4,7 @@ import { DataTable } from '../components/DataTable';
 import { Card, ErrorState, Loading, Select } from '../components/ui';
 import { api, type TeamSeason } from '../lib/api';
 import { useClub } from '../lib/club';
-import { rate, signed } from '../lib/format';
+import { pythag, rate, signed } from '../lib/format';
 import { useAsync } from '../lib/hooks';
 
 const DIVISIONS: Record<string, string> = { E: 'East', C: 'Central', W: 'West' };
@@ -57,7 +57,7 @@ export function StandingsPage() {
                     { key: 'pct', header: 'Pct', value: (t) => t.winPct, render: (t) => rate(t.winPct), align: 'right' },
                     { key: 'rd', header: 'RD', value: (t) => t.runDifferential, render: (t) => signed(t.runDifferential), align: 'right',
                       title: 'Run differential' },
-                    { key: 'py', header: 'pyW', value: (t) => t.pythagWins, align: 'right', title: 'Pythagorean wins' },
+                    { key: 'py', header: 'pyW', value: (t) => t.pythagWins, render: (t) => pythag(t.pythagWins), align: 'right', title: 'Pythagorean wins' },
                   ]} />
               </Card>
             ))}

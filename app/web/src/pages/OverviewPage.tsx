@@ -5,7 +5,7 @@ import { RunDiffScatter } from '../charts/RunDiffScatter';
 import { Card, ErrorState, Loading, Stat } from '../components/ui';
 import { api } from '../lib/api';
 import { useClub } from '../lib/club';
-import { int, rate, record, signed } from '../lib/format';
+import { int, pythag, rate, record, signed } from '../lib/format';
 import { useAsync, type AsyncResult } from '../lib/hooks';
 
 export function OverviewPage() {
@@ -46,7 +46,7 @@ export function OverviewPage() {
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
           <Stat label={team.teamName} value={record(team.wins, team.losses)} hint={`${rate(team.winPct)} win pct`} />
           <Stat label="Run differential" value={signed(team.runDifferential)} hint={`${team.runsScored} scored, ${team.runsAllowed} allowed`} />
-          <Stat label="Pythagorean wins" value={team.pythagWins} hint={`${signed(Math.round(team.wins - team.pythagWins))} vs. actual`} />
+          <Stat label="Pythagorean wins" value={pythag(team.pythagWins)} hint={`${signed(Math.round(team.wins - team.pythagWins))} vs. actual`} />
           <Stat label="Division finish" value={team.divisionRank ?? '—'} hint={`${team.leagueId} ${team.divisionId ?? ''}`} />
           <Stat label="Home attendance" value={int(team.attendance)} hint={team.parkName ?? ''} />
         </div>

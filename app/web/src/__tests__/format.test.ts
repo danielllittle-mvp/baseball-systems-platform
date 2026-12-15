@@ -1,4 +1,4 @@
-import { innings, rate, record, signed } from '../lib/format';
+import { innings, pythag, rate, record, signed } from '../lib/format';
 
 test('baseball-style formatting', () => {
   expect(rate(0.3125)).toBe('.313');
@@ -15,4 +15,16 @@ test('innings use baseball notation: the digit after the point counts outs', () 
   expect(innings(21)).toBe('7.0');
   expect(innings(0)).toBe('0.0');
   expect(innings(null)).toBe('—');
+});
+
+test('signed numbers use a true minus sign, and zero has no sign', () => {
+  expect(signed(-6)).toBe('−6');
+  expect(signed(0)).toBe('0');
+  expect(signed(77)).toBe('+77');
+});
+
+test('Pythagorean wins always show one decimal, so a column lines up', () => {
+  expect(pythag(73)).toBe('73.0');
+  expect(pythag(80.3)).toBe('80.3');
+  expect(pythag(null)).toBe('—');
 });

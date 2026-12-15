@@ -42,3 +42,21 @@ test('an unknown player id says so and offers a search for it', async () => {
   expect(screen.getByRole('link', { name: 'Go to the overview' })).toHaveAttribute('href', '/');
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull(); // retrying cannot find a player that does not exist
 });
+
+test('a player with only pitching seasons opens on them, with no toggle', async () => {
+  const profile = { playerId: 'arm01', playerName: 'Only Arm', primaryPosition: 'RF', bats: 'R', throws: 'R', birthDate: null,
+    lastSeason: 2025, lastTeamId: 'XYZ', heightIn: 74, weightLb: 200, mlbamId: null, bbrefId: null, retroId: null, fangraphsId: null,
+    idMatchMethod: 'not_matched', idBirthYearAgrees: null };
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    if (url.endsWith('/seasons')) {
+      return json({ batting: [], pitching: [{ season: 2025, teams: 'XYZ', wins: 3, losses: 1, games: 20, gamesStarted: 0, saves: 1,
+        ipOuts: 90, inningsPitched: 30, strikeouts: 31, walks: 9, era: 2.7, whip: 1.1, kPer9: 9.3 }] });
+    }
+    return json({ profile, career: { batting: null, pitching: null } });
+  }));
+  render(<MemoryRouter initialEntries={['/players/arm01']}><Routes><Route path="/players/:playerId" element={<PlayerPage />} /></Routes></MemoryRouter>);
+  expect(await screen.findByRole('heading', { name: /Only Arm/ })).toBeInTheDocument();
+  expect(screen.getAllByRole('columnheader', { name: /^ERA/ }).length).toBeGreaterThan(0); // the pitching table is shown
+  expect(screen.queryByRole('button', { name: 'batting' })).toBeNull();
+});

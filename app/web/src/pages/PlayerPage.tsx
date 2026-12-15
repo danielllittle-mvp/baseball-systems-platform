@@ -24,7 +24,11 @@ export function PlayerPage() {
   );
   const isPitcher = state.data?.detail.profile.primaryPosition === 'P';
   const [view, setView] = useState<'batting' | 'pitching' | null>(null);
-  const shown = view ?? (isPitcher ? 'pitching' : 'batting');
+  // The pitcher view first for pitchers, and whichever view has seasons when only one does
+  // (there is no toggle then).
+  const seasonsOf = state.data?.seasons;
+  const preferPitching = seasonsOf ? (seasonsOf.batting.length === 0 || (isPitcher && seasonsOf.pitching.length > 0)) : isPitcher;
+  const shown = view ?? (preferPitching ? 'pitching' : 'batting');
 
   const battingPoints = useMemo<SeriesPoint[]>(
     () => (state.data?.seasons.batting ?? []).map((s) => ({ season: s.season, bar: s.homeRuns, line: s.ops, volume: s.plateAppearances })),
@@ -119,15 +123,17 @@ export function PlayerPage() {
       <Card
         title="Season by season"
         actions={
-          <div className="flex gap-1 text-sm">
-            {(['batting', 'pitching'] as const).map((v) => (
-              <button key={v} type="button" onClick={() => setView(v)}
-                disabled={(v === 'batting' ? batting : pitching).length === 0}
-                className={`rounded px-2 py-0.5 capitalize disabled:opacity-40 ${shown === v ? 'bg-field text-white' : 'border'}`}>
-                {v}
-              </button>
-            ))}
-          </div>
+          // A choice only when the player has both: no toggle for a view with no seasons.
+          batting.length > 0 && pitching.length > 0 ? (
+            <div className="flex gap-1 text-sm">
+              {(['batting', 'pitching'] as const).map((v) => (
+                <button key={v} type="button" onClick={() => setView(v)} aria-pressed={shown === v}
+                  className={`rounded px-2 py-0.5 capitalize ${shown === v ? 'bg-field text-white' : 'border'}`}>
+                  {v}
+                </button>
+              ))}
+            </div>
+          ) : undefined
         }
       >
         {shown === 'batting' ? (

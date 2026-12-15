@@ -1,7 +1,7 @@
 import * as d3 from 'd3';
 import { useEffect, useRef, useState } from 'react';
 import type { TeamSeason } from '../lib/api';
-import { record, signed } from '../lib/format';
+import { pythag, record, signed } from '../lib/format';
 import { Tooltip, useWidth, type Tip } from './useSize';
 
 const HEIGHT = 320;
@@ -54,7 +54,7 @@ export function RunDiffScatter({ teams, highlight, onSelect }:
         setTip({ x: px, y: py, lines: [
           d.teamName,
           `${record(d.wins, d.losses)}, run differential ${signed(d.runDifferential)}`,
-          `${signed(Math.round(d.wins - expected))} wins vs. fit · Pythagorean ${d.pythagWins}`,
+          `${signed(Math.round(d.wins - expected))} wins vs. fit · Pythagorean ${pythag(d.pythagWins)}`,
         ] });
       })
       .on('mouseleave', () => setTip(null))

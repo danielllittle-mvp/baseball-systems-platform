@@ -1,0 +1,30 @@
+# Container Apps job, run manually after each Airflow upgrade: migrate the metadata database
+# and create the single-slot pool that serializes GOLD releases.
+location: ${LOCATION}
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    ${IDENTITY_ID}: {}
+properties:
+  environmentId: ${ENVIRONMENT_ID}
+  configuration:
+    triggerType: Manual
+    replicaTimeout: 1800
+    replicaRetryLimit: 0
+    manualTriggerConfig: { parallelism: 1, replicaCompletionCount: 1 }
+    registries:
+      - server: ${ACR_NAME}.azurecr.io
+        identity: ${IDENTITY_ID}
+    secrets:
+      - { name: airflow-db, keyVaultUrl: "${KEY_VAULT_URI}secrets/airflow-db-conn", identity: "${IDENTITY_ID}" }
+      - { name: airflow-fernet, keyVaultUrl: "${KEY_VAULT_URI}secrets/airflow-fernet-key", identity: "${IDENTITY_ID}" }
+  template:
+    containers:
+      - name: airflow-init
+        image: ${ACR_NAME}.azurecr.io/baseball-airflow:${TAG}
+        command: ["/bin/bash", "-c"]
+        args: ["airflow db migrate && airflow pools set gold_release 1 'One GOLD release at a time'"]
+        resources: { cpu: 0.5, memory: 1Gi }
+        env:
+          - { name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN, secretRef: airflow-db }
+          - { name: AIRFLOW__CORE__FERNET_KEY, secretRef: airflow-fernet }

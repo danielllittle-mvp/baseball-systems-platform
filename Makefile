@@ -1,14 +1,29 @@
-.PHONY: venv setup data check-data smoke legacy snowflake-account snowflake-migrate pipeline vendor-feed rosters publish-rosters rollback-gold release-status test test-snowflake lint app-up platform-up
+.PHONY: venv doctor setup data check-data smoke legacy snowflake-account snowflake-migrate pipeline vendor-feed rosters publish-rosters rollback-gold release-status restore-release test test-snowflake lint app-up platform-up
 
 # Run the Python targets inside the virtual environment (source .venv/bin/activate),
 # or override: make setup PYTHON=/path/to/python
 PYTHON ?= python
 
+# pymssql has prebuilt wheels for macOS 15 and later only; on earlier macOS pip compiles it
+# against FreeTDS.  Homebrew on Apple silicon installs under /opt/homebrew, which compilers do
+# not search by default, so pass its include and library paths when FreeTDS is installed.
+ifeq ($(shell uname -s),Darwin)
+FREETDS_PREFIX := $(shell brew --prefix --installed freetds 2>/dev/null)
+ifneq ($(FREETDS_PREFIX),)
+export CFLAGS := -I$(FREETDS_PREFIX)/include $(CFLAGS)
+export LDFLAGS := -L$(FREETDS_PREFIX)/lib $(LDFLAGS)
+endif
+endif
+
 venv:             ## Create .venv with a supported Python (3.11 to 3.13; 3.12 recommended)
 	python3.12 -m venv .venv || python3 -m venv .venv
 	.venv/bin/python -m pip install --upgrade pip
 
+doctor:           ## Check prerequisites: Python, venv, build tools and FreeTDS, Node, Docker, ports, .env, keys
+	$(PYTHON) scripts/doctor.py
+
 setup:            ## Python dependencies at tested versions, and Node dependencies from the lock files
+	$(PYTHON) scripts/doctor.py --preflight
 	$(PYTHON) -m pip install -r requirements-dev.txt -c constraints.txt
 	cd app/api && npm ci
 	cd app/web && npm ci
@@ -50,6 +65,10 @@ rollback-gold:    ## Swap the previous GOLD release back in (until the next buil
 
 release-status:   ## Confirm the live GOLD release, lock GOLD_STAGING, settle unrecorded outcomes
 	$(PYTHON) -m bbdp.pipelines release-status
+
+restore-release:  ## Rebuild a past release from its recorded inputs as a new release: make restore-release FROM=<release id>
+	@test -n "$(FROM)" || { echo "Usage: make restore-release FROM=<release id>"; exit 1; }
+	$(PYTHON) -m bbdp.pipelines restore-release --from-release $(FROM)
 
 test:             ## Suites that need no credentials: Python units, API (recorded results), web
 	$(PYTHON) -m pytest -q

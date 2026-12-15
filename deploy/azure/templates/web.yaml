@@ -1,0 +1,32 @@
+# Container app: the web app (external ingress, behind Microsoft Entra sign-in).
+location: ${LOCATION}
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    ${IDENTITY_ID}: {}
+properties:
+  managedEnvironmentId: ${ENVIRONMENT_ID}
+  configuration:
+    activeRevisionsMode: Single
+    ingress:
+      external: true
+      targetPort: 8080
+      transport: http
+      allowInsecure: false
+    registries:
+      - server: ${ACR_NAME}.azurecr.io
+        identity: ${IDENTITY_ID}
+  template:
+    containers:
+      - name: web
+        image: ${ACR_NAME}.azurecr.io/baseball-ops-web:${TAG}
+        resources: { cpu: 0.25, memory: 0.5Gi }
+        env:
+          # The API app's name: Container Apps resolves it inside the environment and routes by
+          # Host header, which nginx sets to this upstream (app/web/nginx/default.conf.template).
+          - { name: API_UPSTREAM, value: "http://baseball-api" }
+        probes:
+          - type: Liveness
+            httpGet: { path: /, port: 8080 }
+            periodSeconds: 30
+    scale: { minReplicas: 1, maxReplicas: 2 }

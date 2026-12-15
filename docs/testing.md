@@ -53,6 +53,15 @@
 | DATA-007: derived lineage | Upstream dependencies are listed and checked against the SQL | `tests/test_gold_release.py::test_derived_tables_name_their_upstream_dependencies`; `tests/test_inputs_and_policy.py::test_dependency_catalog_matches_the_gold_sql` |
 | DATA-008: duplicates and conflicts | Exact repeats counted, conflicts and invalid keys quarantined and blocking | `tests/test_inputs_and_policy.py::test_every_legacy_table_goes_through_the_record_policy`, `::test_silver_reads_policy_staging_tables_not_last_row_wins`, `::test_conflicts_and_invalid_keys_block_the_release`; `tests/test_transforms_snowflake.py::test_record_policy_finds_no_conflicts_in_the_fixtures` |
 
+## Regression tests for the DevOps review findings
+
+| Finding | Expected behavior | Test |
+|---|---|---|
+| DEVOPS-001: installation fails on macOS | `make doctor` and the `make setup` preflight detect a platform without a `pymssql` wheel and name the missing FreeTDS headers or compiler before pip runs | `tests/test_doctor.py::test_the_reviewers_mac_is_diagnosed_before_pip_runs`, `::test_macos_15_installs_the_prebuilt_wheel`, `::test_intel_and_apple_silicon_follow_the_same_macos_rule`, `::test_old_linux_needs_freetds_and_python_headers`, `::test_doctor_uses_only_the_standard_library`; CI job `deployment` runs the preflight on a clean runner |
+| DEVOPS-002: incomplete Azure deployment | Every resource scripted; templates render with every secret defined; the whole deployment runs in dry-run mode; nginx upstream configurable per environment | `tests/test_deploy_assets.py::test_the_whole_deployment_runs_in_dry_run_mode`, `::test_app_templates_are_complete`, `::test_api_is_internal_and_verifies_v2_tokens`, `::test_web_proxies_to_the_api_app_by_name`, `::test_nginx_upstream_is_configurable_per_environment`; CI job `images` runs `nginx -t` in the web image; `shellcheck` in CI job `deployment` |
+| DEVOPS-003: Airflow image without the application | The image contains the project and its build fails if a DAG does not import | `tests/test_deploy_assets.py::test_airflow_image_is_self_contained`, `::test_the_image_contains_everything_the_code_reads`; CI job `images` builds the image and runs the pipelines CLI in it |
+| DEVOPS-004: recovery instructions conflict with the code | Five distinct recovery operations, each with expected results and verification queries; documented commands, Make targets and cited tests exist | `tests/test_operations_docs.py::test_every_documented_pipeline_command_exists`, `::test_every_documented_make_target_exists`, `::test_every_cited_test_exists`, `::test_recovery_commands_reach_the_documented_operation` |
+
 ## Conventions
 
 * A defect fix comes with a test that fails without the fix.

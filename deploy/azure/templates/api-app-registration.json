@@ -1,0 +1,22 @@
+{
+  "identifierUris": ["${API_APP_ID_URI}"],
+  "api": {
+    "requestedAccessTokenVersion": 2,
+    "oauth2PermissionScopes": [{
+      "id": "${SCOPE_ID}",
+      "value": "access_as_user",
+      "type": "User",
+      "isEnabled": true,
+      "adminConsentDisplayName": "Access the baseball systems API",
+      "adminConsentDescription": "Lets the web application call the API as the signed-in user.",
+      "userConsentDisplayName": "Access the baseball systems API",
+      "userConsentDescription": "Lets the web application call the API as you."
+    }]
+  },
+  "appRoles": [
+    {"id": "${ROLE_VIEWER_ID}", "value": "viewer", "displayName": "Viewer", "description": "Read statistics, rosters and players.", "allowedMemberTypes": ["User"], "isEnabled": true},
+    {"id": "${ROLE_SCOUTING_ID}", "value": "scouting", "displayName": "Scouting", "description": "Read scouting reports and future value grades.", "allowedMemberTypes": ["User"], "isEnabled": true},
+    {"id": "${ROLE_OPS_ID}", "value": "ops", "displayName": "Data operations", "description": "Read pipeline runs, data quality and parity results.", "allowedMemberTypes": ["User"], "isEnabled": true},
+    {"id": "${ROLE_ASSISTANT_ID}", "value": "assistant", "displayName": "AI assistant", "description": "Use the AI assistant.", "allowedMemberTypes": ["User"], "isEnabled": true}
+  ]
+}

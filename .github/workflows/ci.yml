@@ -112,11 +112,40 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  deployment:
+    name: Installation checks and deployment scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      # The doctor runs before anything is installed: standard library only.
+      - run: python scripts/doctor.py --preflight
+      - run: shellcheck -x deploy/azure/*.sh
+      # Templates render, secrets are defined, and the whole Azure deployment runs in dry-run mode
+      # (also part of the pipelines job's pytest; repeated here so this job stands alone).
+      - run: pip install pyyaml pytest && python -m pytest -q tests/test_deploy_assets.py tests/test_doctor.py
+
   images:
     name: Container images
     runs-on: ubuntu-latest
-    needs: [api, web]
+    needs: [api, web, dags]
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t baseball-ops-api ./app/api
       - run: docker build -t baseball-ops-web ./app/web
+      # nginx renders its upstream from API_UPSTREAM at start-up; check the configuration for the
+      # Compose default and for an explicit upstream (the Azure value is an app name resolved
+      # only inside Container Apps, so a resolvable stand-in is used here).
+      - run: docker run --rm --add-host api:127.0.0.1 baseball-ops-web nginx -t
+      - run: docker run --rm -e API_UPSTREAM=http://localhost:4000 baseball-ops-web nginx -t
+      # The Airflow image is self-contained; its build fails if any DAG does not import.
+      - run: docker build -f docker/airflow/Dockerfile -t baseball-airflow .
+      - name: Airflow image contains the project and runs the pipelines CLI
+        run: |
+          docker run --rm baseball-airflow bash -c '
+            set -e
+            ls /opt/airflow/project/bbdp/dq/checks.yml /opt/airflow/project/snowflake/transform/gold
+            python -m bbdp.pipelines --help >/dev/null
+            python -c "from airflow.models import DagBag; b = DagBag(include_examples=False); assert not b.import_errors; print(sorted(b.dag_ids))"
+            ! ls /opt/airflow/project/.env /opt/airflow/project/tests 2>/dev/null

@@ -21,7 +21,7 @@ It uses real public data: every MLB season from 1871 through 2025 (the Lahman Ba
 | Application | Node.js/TypeScript API (REST and GraphQL with DataLoader batching) reading Snowflake gold with a read-only role and a response cache, React/TypeScript front end with Tailwind CSS and D3 visualizations |
 | Access control | OpenID Connect sign-in verified by the API, four roles (viewer, scouting, ops, assistant) enforced on REST, GraphQL, and assistant tools, scouting separated in Snowflake by role, structured audit events, and localhost-only port bindings for local use |
 | AI feature | Claude tool use over the API's own validated, read-only queries; every lookup is shown with the answer |
-| Engineering practice | About 165 automated tests, CI for every layer, containers, and architecture decision records |
+| Engineering practice | About 200 automated tests, CI for every layer, containers, and architecture decision records |
 
 ## Architecture
 
@@ -74,6 +74,7 @@ docs/                  Architecture, runbook, Snowflake operations, deployment, 
 Requirements: Python 3.11 to 3.13 (3.12 recommended), Node.js 20 or 22, Docker with Compose v2, make, and a Snowflake account (a trial is sufficient).  The full procedure, with prerequisites, Snowflake key-pair setup, expected output, and troubleshooting, is in [docs/installation.md](docs/installation.md).
 
 ```bash
+make doctor            # checks prerequisites for this platform (Python, build tools, Node, Docker, .env)
 make venv && source .venv/bin/activate
 make setup             # Python packages at the tested versions in constraints.txt; npm ci for the API and web app
 make data              # public data (about 46 MB), then validation of every seed file

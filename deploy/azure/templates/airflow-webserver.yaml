@@ -1,0 +1,56 @@
+# Container app: Airflow webserver (internal ingress; reach it through a VPN or bastion).  The image contains the project (docker/airflow/Dockerfile).
+location: ${LOCATION}
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    ${IDENTITY_ID}: {}
+properties:
+  managedEnvironmentId: ${ENVIRONMENT_ID}
+  configuration:
+    activeRevisionsMode: Single
+    ingress:
+      external: false
+      targetPort: 8080
+      transport: http
+    registries:
+      - server: ${ACR_NAME}.azurecr.io
+        identity: ${IDENTITY_ID}
+    secrets:
+      - { name: airflow-db, keyVaultUrl: "${KEY_VAULT_URI}secrets/airflow-db-conn", identity: "${IDENTITY_ID}" }
+      - { name: airflow-fernet, keyVaultUrl: "${KEY_VAULT_URI}secrets/airflow-fernet-key", identity: "${IDENTITY_ID}" }
+      - { name: airflow-web-secret, keyVaultUrl: "${KEY_VAULT_URI}secrets/airflow-webserver-secret", identity: "${IDENTITY_ID}" }
+      - { name: mssql-password, keyVaultUrl: "${KEY_VAULT_URI}secrets/mssql-password", identity: "${IDENTITY_ID}" }
+      - { name: sf-engineer-key, keyVaultUrl: "${KEY_VAULT_URI}secrets/snowflake-engineer-key", identity: "${IDENTITY_ID}" }
+  template:
+    containers:
+      - name: airflow
+        image: ${ACR_NAME}.azurecr.io/baseball-airflow:${TAG}
+        command: ["airflow"]
+        args: ["webserver"]
+        resources: { cpu: 0.5, memory: 1Gi }
+        env:
+          - { name: AIRFLOW__CORE__EXECUTOR, value: LocalExecutor }
+          - { name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN, secretRef: airflow-db }
+          - { name: AIRFLOW__CORE__FERNET_KEY, secretRef: airflow-fernet }
+          - { name: AIRFLOW__WEBSERVER__SECRET_KEY, secretRef: airflow-web-secret }
+          - { name: AIRFLOW__LOGGING__BASE_LOG_FOLDER, value: /opt/airflow/project/data/airflow-logs }
+          - { name: MSSQL_HOST, value: "${MSSQL_HOST}" }
+          - { name: MSSQL_PORT, value: "${MSSQL_PORT}" }
+          - { name: MSSQL_USER, value: "${MSSQL_USER}" }
+          - { name: MSSQL_DATABASE, value: "${MSSQL_DATABASE}" }
+          - { name: MSSQL_SA_PASSWORD, secretRef: mssql-password }
+          - { name: SNOWFLAKE_ACCOUNT, value: "${SNOWFLAKE_ACCOUNT}" }
+          - { name: SNOWFLAKE_USER, value: "${SNOWFLAKE_ENGINEER_USER}" }
+          - { name: SNOWFLAKE_PRIVATE_KEY_PATH, value: /secrets/sf-engineer-key }
+        volumeMounts:
+          - { volumeName: secrets, mountPath: /secrets }
+          - { volumeName: data, mountPath: /opt/airflow/project/data }   # extracts and task logs
+    scale: { minReplicas: 1, maxReplicas: 1 }
+    volumes:
+      - name: secrets
+        storageType: Secret
+        secrets:
+          - { secretRef: sf-engineer-key, path: sf-engineer-key }
+      - name: data
+        storageType: AzureFile
+        storageName: airflow-data

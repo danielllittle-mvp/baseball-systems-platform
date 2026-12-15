@@ -65,21 +65,128 @@ The file failed validation (header, blank keys, non-numeric ids, or a volume dro
 1. Read the reason in `OPS.FEED_ARRIVALS.MESSAGE`.
 2. Ask the vendor for a corrected file.  If a real volume change is expected (for example, a deliberate purge), confirm it in writing, then load with an approved one-time override.
 
-## Recovery and backfills
+## Recovery operations
 
-* Every step is idempotent for its batch or date: loads delete their own batch before `COPY ... FORCE = TRUE`, and gold is rebuilt from the reconciled batch.
-* Resume a legacy batch whose extract is on this machine (for example after fixing a failed gate): `python -m bbdp.pipelines legacy-migration --batch-id <batch>`.  It is refused when the extract is not there: a new extract would record today's SQL Server data under an earlier batch id.
-* Rebuild roster history: `airflow dags backfill mlb_rosters_daily -s 2026-02-15 -e 2026-03-31`.
-* Roll back the latest release: `python -m bbdp.pipelines rollback-gold` (or `make rollback-gold`).  It swaps the previous release, kept in `GOLD_STAGING`, back into `GOLD` and confirms the release id in `GOLD.RELEASE`.  Pause the `legacy_migration_daily` and `mlb_rosters_daily` DAGs first, because the next build overwrites `GOLD_STAGING`.  Rollback is refused once a newer build has started, and whenever `GOLD_STAGING` does not hold the release recorded as live immediately before the current one (for example, a candidate whose publication failed).
-* Check which release is live and what happened to recent releases:
-  ```sql
-  SELECT * FROM GOLD.RELEASE;
-  SELECT RELEASE_ID, PREVIOUS_RELEASE_ID, KIND, STATUS, PUBLISHED_AT, DETAIL
-  FROM OPS.RELEASE_HISTORY ORDER BY PREPARED_AT DESC LIMIT 10;
+Five operations, each a single command.  None of them reuses a release id: every publication, including a restoration, gets a new one, and the source batch it was built from is recorded separately ([decision 0012](decisions/0012-release-inputs-and-identifiers.md)).  Start with the status query, and finish with the verification query given for the operation.
+
+```sql
+-- Status: what is live, what happened recently, and what each release was built from
+SELECT RELEASE_ID, KIND, STATUS, SOURCE_BATCH_ID, RESTORED_FROM_RELEASE_ID, PREVIOUS_RELEASE_ID,
+       PUBLISHED_AT, DETAIL
+FROM OPS.RELEASE_HISTORY ORDER BY PREPARED_AT DESC LIMIT 10;
+SELECT RELEASE_ID, KIND, PREVIOUS_RELEASE_ID FROM GOLD.RELEASE;
+```
+
+| Situation | Operation |
+|---|---|
+| A run failed and the cause is fixed | [1. Retry the failed execution](#1-retry-a-failed-execution) |
+| The latest release is wrong | [2. Roll back the latest publication](#2-roll-back-the-latest-publication) |
+| An older state is needed, or the release before last | [3. Restore a historical release](#3-restore-a-historical-release-from-its-source-batch) |
+| The live data is right but must be published again (for example, after a grants problem) | [4. Republish under a new release id](#4-republish-under-a-new-release-id) |
+| A publish or rollback stopped with an unclear outcome | [5. Recover from an interrupted publication](#5-recover-from-an-interrupted-publication) |
+
+Pause the `legacy_migration_daily` and `mlb_rosters_daily` DAGs before operations 2 to 5, so that a scheduled build does not start in the middle; every operation also takes the `gold_release` pool's single slot when run from Airflow.
+
+### 1. Retry a failed execution
+
+* **Transient failure** (a timeout, a lost connection): Airflow retries automatically (two retries with backoff).  To retry by hand, clear the failed task in the Airflow UI.  The DAG passes the extract's batch id between tasks, so a cleared task reprocesses exactly that batch.
+* **Failed gate after a fix** (reconciliation, data quality, parity): clear `build_check_publish` (or `reconcile`) for that run in Airflow, or from a shell where the extract is present:
+  ```bash
+  python -m bbdp.pipelines legacy-migration --batch-id <batch>
   ```
-* After a publish or rollback failed in a way that leaves the outcome unclear (a lost connection, an error during the swap): run `python -m bbdp.pipelines release-status` (or `make release-status`) before anything else.  It reads which release `GOLD` serves, locks `GOLD_STAGING` and verifies the lock, and settles any release left `PREPARED` as `PUBLISHED` or `FAILED`.  Every publish and rollback runs the same settlement first.
-* Restore an older state: `python -m bbdp.pipelines restore-release --from-release <release id>`.  It rebuilds that release from its recorded inputs (`OPS.RELEASE_INPUTS`; bronze keeps every batch), runs every data quality check, and publishes a new release that records `RESTORED_FROM_RELEASE_ID`.  It is refused when any input is no longer in bronze exactly.  (Time Travel on individual tables is not a substitute: after each swap the name `GOLD.<table>` refers to a different table, and restoring tables one at a time would mix releases.)
+  This is refused when the batch was not extracted on this machine, because a new extract would record today's SQL Server data under an earlier batch id.  Run without `--batch-id` for a new extract instead.
+
+Expected: a new release id is published; the earlier attempt, if it reached the publish step, stays recorded as `FAILED`.
+
+```sql
+SELECT RELEASE_ID, STATUS, SOURCE_BATCH_ID, TRANSFORMATION_RUN_ID FROM OPS.RELEASE_HISTORY
+WHERE SOURCE_BATCH_ID = '<batch>' ORDER BY PREPARED_AT;      -- the new release is PUBLISHED
+```
+
+Tests: `tests/test_gold_release.py::test_a_failed_publication_is_retried_under_a_new_release_id`, `tests/test_parity_gate.py::test_a_batch_is_never_re_extracted_under_an_earlier_id`.
+
+### 2. Roll back the latest publication
+
+```bash
+python -m bbdp.pipelines rollback-gold        # or: make rollback-gold
+```
+
+It swaps the previous release, kept in `GOLD_STAGING`, back into `GOLD`, but only when the release history shows that `GOLD_STAGING` holds the release that was live immediately before the current one and that it was published successfully.  It is refused once a newer build has started (the schema no longer holds a complete release), for a candidate whose publication failed, and for a release already rolled back; use operation 3 then.
+
+Expected: the previous release is live; the withdrawn one is `ROLLED_BACK`.
+
+```sql
+SELECT RELEASE_ID FROM GOLD.RELEASE;                          -- the previous release id
+SELECT RELEASE_ID, STATUS FROM OPS.RELEASE_HISTORY ORDER BY UPDATED_AT DESC LIMIT 2;
+-- <previous> PUBLISHED, <withdrawn> ROLLED_BACK
+```
+
+Tests: `tests/test_gold_release.py::test_rollback_restores_the_previous_release`, `::test_rollback_after_a_failed_swap_never_promotes_the_failed_release`, `::test_a_rolled_back_release_cannot_be_rolled_forward_again`, `::test_rollback_is_refused_once_a_newer_build_has_started`.
+
+### 3. Restore a historical release from its source batch
+
+Find the release built from the source batch you need, then restore it:
+
+```sql
+SELECT RELEASE_ID, PUBLISHED_AT, STATUS FROM OPS.RELEASE_HISTORY
+WHERE SOURCE_BATCH_ID = '<batch>' AND PUBLISHED_AT IS NOT NULL ORDER BY PUBLISHED_AT DESC;
+```
+
+```bash
+python -m bbdp.pipelines restore-release --from-release <release id>   # or: make restore-release FROM=<release id>
+```
+
+It rebuilds that release from its recorded inputs (`OPS.RELEASE_INPUTS`: the legacy batch, vendor file and roster snapshots, all still in bronze), runs every data quality check, and publishes a new release that records `RESTORED_FROM_RELEASE_ID`.  Legacy report parity is not rerun, because SQL Server holds only current data; the original release passed parity when it was published.  The restoration is refused, naming the missing input, when bronze no longer holds an input exactly; and for releases published before inputs were recorded (migration V010).  A batch that never reached a published release can be published only by resuming it (operation 1) while its extract is available.
+
+Expected: a new release id is live, with the original source lineage.
+
+```sql
+SELECT RELEASE_ID, KIND, RESTORED_FROM_RELEASE_ID, SOURCE_BATCH_ID FROM OPS.RELEASE_HISTORY
+ORDER BY PREPARED_AT DESC LIMIT 1;                             -- RESTORE, <release id>, <batch>
+SELECT DISTINCT SOURCE, SOURCE_BATCH_ID FROM GOLD.DATA_FRESHNESS;  -- the original inputs
+```
+
+Tests: `tests/test_gold_release.py::test_a_past_release_is_restored_as_a_new_release_with_its_original_lineage`, `::test_restoration_is_refused_when_an_input_is_no_longer_in_bronze`, `::test_a_release_that_was_never_published_cannot_be_restored`, `tests/test_parity_gate.py::test_a_restoration_rebuilds_recorded_inputs_without_parity`.
+
+### 4. Republish under a new release id
+
+Restore the live release itself:
+
+```bash
+python -m bbdp.pipelines restore-release --from-release <live release id>
+```
+
+This rebuilds the same inputs and publishes them as a new release (grants are reapplied by every publication).  For the rosters alone, `python -m bbdp.pipelines publish-rosters` (or `make publish-rosters`) publishes a new release with today's roster snapshots and everything else unchanged.
+
+Expected and verification: as in operation 3, with `RESTORED_FROM_RELEASE_ID` naming the release that was live.
+
+Tests: as in operation 3; `tests/test_gold_release.py::test_a_release_id_is_never_reused`.
+
+### 5. Recover from an interrupted publication
+
+When a publish or rollback stopped with an unclear outcome (a lost connection, an error during the swap, a killed process), run this before anything else:
+
+```bash
+python -m bbdp.pipelines release-status       # or: make release-status
+```
+
+It reads which release `GOLD` serves (it never assumes), revokes read access on `GOLD_STAGING` and verifies the revocation, and settles any release left `PREPARED`: `PUBLISHED` if `GOLD` serves it, otherwise `FAILED`.  Every publish and rollback runs the same settlement first.
+
+Expected: output like `GOLD serves <id>; GOLD_STAGING holds <id> (SUPERSEDED), locked`.
+
+```sql
+SELECT COUNT(*) FROM OPS.RELEASE_HISTORY WHERE STATUS = 'PREPARED';   -- 0
+SHOW GRANTS ON SCHEMA GOLD_STAGING;   -- usage only; no reader role holds SELECT on its tables
+```
+
+Tests: `tests/test_gold_release.py::test_an_ambiguous_failure_after_the_swap_is_confirmed_and_staging_locked`, `::test_a_failed_revoke_after_a_successful_swap_is_reported_and_settled_later`, `::test_a_release_left_prepared_by_a_crash_is_settled_from_what_gold_serves`, `::test_a_failure_before_the_swap_leaves_staging_unreadable`.
+
+### Other recovery tasks
+
+* Every load is idempotent for its batch or date: loads replace their own batch in one transaction, and gold is rebuilt from the reconciled batch.
+* Rebuild roster history: `airflow dags backfill mlb_rosters_daily -s 2026-02-15 -e 2026-03-31` (the MLB Stats API serves rosters by date, so a backfill loads genuine historical snapshots).
 * Seed the legacy database again: `python -m bbdp.legacy load` validates every file first and replaces all tables in one transaction; a failure leaves the previous contents in place.
+* Time Travel on individual gold tables is not a substitute for these operations: after each swap the name `GOLD.<table>` refers to a different table, and restoring tables one at a time would mix releases.
 
 ## Access and secrets
 

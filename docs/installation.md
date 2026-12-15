@@ -2,6 +2,8 @@
 
 This guide takes a new machine from a clean clone to a running platform, then confirms each layer with a smoke test.  Steps 1 to 5 need no credentials or servers and were verified in a clean environment (Linux, Python 3.11, 3.12, and 3.13, Node.js 22): a fresh clone, a new virtual environment, pinned dependencies, the public data download, every test suite, and both application builds.  Steps 6 onward use your own Docker, SQL Server, and Snowflake account, and step 14 checks them.
 
+Run `make doctor` at any point.  It checks the Python version and virtual environment, whether the SQL Server driver will need compiling on this machine (and if so, FreeTDS headers and a compiler), Node.js and npm, Docker, its daemon and Compose, the local ports, `.env`, and the Snowflake key files, and prints the fix for anything missing.  `make setup` runs the installation part of it first and stops before pip if a prerequisite is missing.
+
 ## Prerequisites
 
 | Requirement | Version | Notes |
@@ -11,7 +13,19 @@ This guide takes a new machine from a clean clone to a running platform, then co
 | Docker | Docker Desktop, or Docker Engine with Compose v2 | Runs SQL Server, Airflow, and the application containers.  On Apple silicon, enable "Use Rosetta for x86_64/amd64 emulation" in Docker Desktop: the SQL Server image is published for amd64 only. |
 | Git and make | Any recent version | Each `Makefile` target carries a one-line description. |
 | Snowflake account | A trial account is sufficient | The one-time account setup needs a user with the `ACCOUNTADMIN` role (a trial's first user has it). |
-| Database driver libraries | Normally none | `pymssql` and the Snowflake connector install from prebuilt wheels on supported platforms.  If pip ever compiles `pymssql` from source, install FreeTDS first: `brew install freetds` (macOS) or `sudo apt-get install freetds-dev` (Debian or Ubuntu). |
+| Native libraries | Depends on the platform (below) | The SQL Server driver, `pymssql`, publishes prebuilt wheels only for macOS 15 or later, Linux with glibc 2.28 or later (x86_64 and arm64), and 64-bit Windows.  Anywhere else pip compiles it, which needs FreeTDS headers and a C compiler. |
+
+### Platform preparation
+
+| Platform | Before `make venv` | Notes |
+|---|---|---|
+| macOS 15 or later, Apple silicon | `xcode-select --install` (Command Line Tools); Python 3.12 (`brew install python@3.12` or python.org); Node.js 22 (`nvm install`) | `pymssql` installs from a wheel.  In Docker Desktop, enable Settings > General > "Use Rosetta for x86_64/amd64 emulation": the SQL Server image is amd64 only, and `docker-compose.yml` pins it to `linux/amd64`. |
+| macOS 14 or earlier, Apple silicon | As above, plus `brew install freetds` | No `pymssql` wheel exists for these versions, so pip compiles it.  Homebrew installs FreeTDS under `/opt/homebrew`, which compilers do not search by default; `make setup` passes its include and library paths automatically when FreeTDS is installed.  This is the `sqlfront.h` build error. |
+| macOS, Intel | Command Line Tools, Python 3.12, Node.js 22; on macOS 14 or earlier also `brew install freetds` | Same driver rule as Apple silicon (Homebrew uses `/usr/local`).  Docker runs SQL Server natively. |
+| Ubuntu 22.04 or 24.04 (and Debian 12) | `sudo apt-get install python3.12 python3.12-venv git make curl` (Ubuntu 22.04: Python 3.12 from the deadsnakes PPA, or use 3.11); Node.js 22 (`nvm install`); Docker Engine with the Compose plugin | `pymssql` installs from a wheel (glibc 2.35 or later).  Only on older distributions (glibc before 2.28) also install `build-essential python3-dev freetds-dev`. |
+| Windows | WSL2 with Ubuntu 24.04 (`wsl --install -d Ubuntu-24.04`), then follow the Ubuntu row inside WSL; Docker Desktop with the WSL2 backend and integration enabled for that distribution | Supported path.  Keep the clone in the WSL file system (for example `~/src`), not under `/mnt/c`, for file-watching and performance.  Native Windows is not supported: the `Makefile` and scripts assume a POSIX shell. |
+
+The compatibility rules for `pymssql` were checked against the wheels published on PyPI for the pinned version (2.4.8).  The Linux path is verified end to end in CI and in a clean environment.  The macOS paths follow from the published wheels and the reviewer's report; run `make doctor` on the target machine to confirm, and report any difference.
 
 ## 1. Clone
 
@@ -23,6 +37,7 @@ cd baseball-systems-platform
 ## 2. Create a Python virtual environment
 
 ```bash
+make doctor                    # optional first: what this machine still needs
 make venv                      # creates .venv with Python 3.12 if available
 source .venv/bin/activate      # Windows: .venv\Scripts\activate
 python --version               # expect 3.11, 3.12, or 3.13
@@ -179,7 +194,9 @@ A layer that is not configured is skipped (for example, `SKIP  snowflake  SNOWFL
 
 | Symptom | Likely cause |
 |---|---|
-| `pip` tries to compile `pymssql` or `pyreadr` | An unsupported Python version (3.14 or later); use 3.11 to 3.13. |
+| `fatal error: 'sqlfront.h' file not found`, or `Failed building wheel for pymssql` | No `pymssql` wheel for this platform (macOS 14 or earlier, or an old Linux), so pip compiled it without FreeTDS.  Run `make doctor`, install what it names (`brew install freetds` on macOS), and run `make setup` again.  It also happens on Python 3.14 or later, which is not supported. |
+| `pip` tries to compile `pyreadr` | An unsupported Python version (3.14 or later); use 3.11 to 3.13. |
+| `make setup` stops at "FAIL" before installing anything | The preflight found a missing prerequisite; the line below it says what to install. |
 | SQL Server container exits immediately | `MSSQL_SA_PASSWORD` does not meet the password policy, or Rosetta emulation is off on Apple silicon. |
 | `make snowflake-account` reports insufficient privileges | The user in `SNOWFLAKE_USER` does not have `ACCOUNTADMIN`. |
 | `JWT token is invalid` from Snowflake | The public key registered for the user does not match the private key file, or `SNOWFLAKE_ACCOUNT` is not in `<orgname>-<accountname>` form. |

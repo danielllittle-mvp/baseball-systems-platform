@@ -1,0 +1,20 @@
+# Build context for docker/airflow/Dockerfile (the repository root).  The API and web images
+# use app/api and app/web as their own build contexts.
+.git
+.github
+.venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.env
+.env.*
+!.env.example
+.secrets
+*.p8
+*.pem
+data
+app
+docs
+tests
+**/node_modules

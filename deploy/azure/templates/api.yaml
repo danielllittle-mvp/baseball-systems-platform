@@ -1,0 +1,51 @@
+# Container app: the API (internal ingress; reachable only from the web app in the environment).
+location: ${LOCATION}
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    ${IDENTITY_ID}: {}
+properties:
+  managedEnvironmentId: ${ENVIRONMENT_ID}
+  configuration:
+    activeRevisionsMode: Single
+    ingress:
+      external: false
+      targetPort: 4000
+      transport: http
+      allowInsecure: true          # plain HTTP inside the environment, from the web app's nginx
+    registries:
+      - server: ${ACR_NAME}.azurecr.io
+        identity: ${IDENTITY_ID}
+    secrets:
+      - name: sf-key
+        keyVaultUrl: ${KEY_VAULT_URI}secrets/snowflake-app-key
+        identity: ${IDENTITY_ID}
+  template:
+    containers:
+      - name: api
+        image: ${ACR_NAME}.azurecr.io/baseball-ops-api:${TAG}
+        resources: { cpu: 0.5, memory: 1Gi }
+        env:
+          - { name: HOST, value: "0.0.0.0" }
+          - { name: SNOWFLAKE_ACCOUNT, value: "${SNOWFLAKE_ACCOUNT}" }
+          - { name: SNOWFLAKE_APP_USER, value: "${SNOWFLAKE_APP_USER}" }
+          - { name: SNOWFLAKE_APP_PRIVATE_KEY_PATH, value: /secrets/sf-key }
+          - { name: AUTH_MODE, value: oidc }
+          - { name: OIDC_ISSUER, value: "https://login.microsoftonline.com/${TENANT_ID}/v2.0" }
+          - { name: OIDC_AUDIENCE, value: "${API_APP_ID}" }   # v2 access tokens carry the API's client id
+          - { name: OIDC_JWKS_URI, value: "https://login.microsoftonline.com/${TENANT_ID}/discovery/v2.0/keys" }
+        volumeMounts:
+          - { volumeName: secrets, mountPath: /secrets }
+        probes:
+          - type: Liveness
+            httpGet: { path: /api/health, port: 4000 }
+            periodSeconds: 30
+          - type: Readiness
+            httpGet: { path: /api/health, port: 4000 }
+            periodSeconds: 10
+    scale: { minReplicas: 1, maxReplicas: 3 }
+    volumes:
+      - name: secrets
+        storageType: Secret
+        secrets:
+          - { secretRef: sf-key, path: sf-key }

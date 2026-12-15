@@ -1,5 +1,7 @@
 # Secrets
 .env
+deploy/azure/config.env
+deploy/azure/.state.env
 *.p8
 *.pem
 .secrets/

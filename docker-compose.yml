@@ -40,6 +40,8 @@ services:
     profiles: ["app"]
     build: ./app/web
     depends_on: [api]
+    environment:
+      API_UPSTREAM: http://api:4000   # the Compose service; see app/web/nginx/default.conf.template
     ports: ["127.0.0.1:8080:8080"]   # localhost only
 
   # ------------------------------------------------------------------ data platform
@@ -79,6 +81,8 @@ services:
       AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/project/dags
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     volumes:
+      # The image already contains the project; mounting the working tree over it lets local
+      # edits take effect without a rebuild.  Deployments run the image as built.
       - ./:/opt/airflow/project
     ports: ["127.0.0.1:8081:8080"]   # localhost only
 

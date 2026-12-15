@@ -10,9 +10,15 @@
 
 CREATE OR REPLACE TABLE {{gold}}.CURRENT_ROSTERS AS
 WITH latest AS (
-    SELECT TEAM_ID, ROSTER_TYPE, ROSTER_DATE, PAYLOAD
-    FROM BRONZE.MLB_ROSTER_RAW
-    QUALIFY ROW_NUMBER() OVER (PARTITION BY TEAM_ID, ROSTER_TYPE ORDER BY ROSTER_DATE DESC, _LOADED_AT DESC) = 1
+    -- Exactly the snapshots recorded in this release's inputs (one per club and roster type),
+    -- not "the newest in BRONZE", so the release can say which date each club's roster is from.
+    SELECT r.TEAM_ID, r.ROSTER_TYPE, r.ROSTER_DATE, r.PAYLOAD
+    FROM BRONZE.MLB_ROSTER_RAW AS r
+    JOIN {{gold}}.RELEASE_INPUTS AS i
+      ON i.SOURCE = 'MLB_ROSTERS' AND i.STATUS = 'RECEIVED'
+     AND i.TEAM_ID = r.TEAM_ID AND i.ROSTER_TYPE = r.ROSTER_TYPE
+     AND i.SOURCE_EFFECTIVE_DATE = r.ROSTER_DATE AND i.SOURCE_BATCH_ID = r._BATCH_ID
+    QUALIFY ROW_NUMBER() OVER (PARTITION BY r.TEAM_ID, r.ROSTER_TYPE ORDER BY r._LOADED_AT DESC) = 1
 ),
 club_team AS (   -- the club's own team code for each franchise, from its latest season
     SELECT FRANCHISE_ID, TEAM_ID

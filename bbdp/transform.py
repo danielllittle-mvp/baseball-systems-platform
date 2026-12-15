@@ -22,14 +22,19 @@ Order of operations for one full build:
 A roster refresh (bbdp.pipelines.step_refresh_current_rosters) clones the live release
 into GOLD_STAGING, rebuilds the roster data, and publishes the same way.  Its lineage
 rows say so: the cloned tables keep the source batch and dates they were built from.
+
+Identifiers are kept separate, because they name different things:
+  SOURCE_BATCH_ID           a source extraction or delivery (bbdp.release_inputs)
+  TRANSFORMATION_RUN_ID     one execution of the build (OPS.PIPELINE_RUNS.RUN_ID)
+  RELEASE_ID                one publication event; always new, never reused
+  RESTORED_FROM_RELEASE_ID  for a restoration, the release whose recorded inputs it rebuilt
+Restoring a past release therefore publishes a new release with the original source lineage.
 """
 
 from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 
 from bbdp.config import REPO_ROOT
@@ -42,10 +47,25 @@ BATCH_RE = re.compile(r"^\d{8}T\d{6}$")
 CREATED_TABLE_RE = re.compile(r"CREATE\s+OR\s+REPLACE\s+TABLE\s+\{\{gold\}\}\.(\w+)", re.IGNORECASE)
 
 
-def render(sql: str, batch_id: str, gold_schema: str) -> str:
-    if not BATCH_RE.match(batch_id):
-        raise ValueError(f"Invalid batch id {batch_id!r}")
-    return sql.replace("{{batch_id}}", batch_id).replace("{{gold}}", gold_schema)
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+PLACEHOLDER_RE = re.compile(r"\{\{(\w+)\}\}")
+
+
+def render(sql: str, batch_id: str, gold_schema: str, variables: dict[str, str] | None = None) -> str:
+    """Fill {{batch_id}}, {{gold}} and any named input ({{vendor_feed_date}}, {{vendor_batch_id}})."""
+    values = {"batch_id": batch_id, **(variables or {}), "gold": gold_schema}
+    for key, value in values.items():
+        if key == "gold":
+            continue
+        if not (BATCH_RE.match(value) or DATE_RE.match(value)):
+            raise ValueError(f"Invalid value for {{{{{key}}}}}: {value!r}")
+
+    def fill(m: re.Match) -> str:
+        if m.group(1) not in values:
+            raise ValueError(f"No value for {{{{{m.group(1)}}}}}")
+        return values[m.group(1)]
+
+    return PLACEHOLDER_RE.sub(fill, sql)
 
 
 def sql_files(layer: str) -> list[Path]:
@@ -60,19 +80,24 @@ def gold_tables() -> list[str]:
     return names
 
 
-def run_layer(conn, layer: str, batch_id: str, gold_schema: str = "GOLD_STAGING") -> int:
+def run_layer(
+    conn, layer: str, batch_id: str, gold_schema: str = "GOLD_STAGING", variables: dict[str, str] | None = None
+) -> int:
+    """Run a layer's SQL files.  Silver first applies the record policy (bbdp/record_policy.py)."""
+    from bbdp import record_policy
+
     cur = conn.cursor()
-    statements = 0
+    sql = [*record_policy.statements()] if layer == "silver" else []
     for path in sql_files(layer):
-        for statement in split_statements(render(path.read_text(), batch_id, gold_schema)):
-            cur.execute(statement)
-            statements += 1
-    return statements
+        sql.extend(split_statements(path.read_text()))
+    for statement in sql:
+        cur.execute(render(statement, batch_id, gold_schema, variables))
+    return len(sql)
 
 
 CANDIDATE = "GOLD_STAGING"
 PUBLISHED = "GOLD"
-RELEASE_TABLES = ("DATA_FRESHNESS", "RELEASE")
+RELEASE_TABLES = ("DATA_FRESHNESS", "RELEASE_INPUTS", "RELEASE")
 HISTORY = "OPS.RELEASE_HISTORY"
 APP_READER = "BASEBALL_APP_READER"  # BASEBALL_ANALYST inherits this role
 SCOUTING_READER = "BASEBALL_SCOUTING_READER"  # granted per user or service; not inherited by analysts
@@ -88,18 +113,18 @@ def reader_for(table: str) -> str:
 # ---------------------------------------------------------------- lineage
 LEGACY_DB = "LEGACY_DB"  # SQL Server extract, one batch per full build
 VENDOR_REGISTER = "VENDOR_REGISTER"  # Chadwick identifier register, daily vendor file
-MLB_ROSTERS = "MLB_ROSTERS"  # MLB Stats API roster payloads
-SOURCES = (LEGACY_DB, VENDOR_REGISTER, MLB_ROSTERS)
+MLB_ROSTERS = "MLB_ROSTERS"  # MLB Stats API roster payloads, one snapshot per club and roster type
+CLUB_REFERENCE = "CLUB_REFERENCE"  # franchise to MLB team mapping, versioned with the code
+SOURCES = (LEGACY_DB, VENDOR_REGISTER, MLB_ROSTERS, CLUB_REFERENCE)
 
-# The sources each GOLD table is built from.  DATA_FRESHNESS has one row per pair, so an
-# analyst can see when each part of a table was refreshed, not only when it was republished.
+# Direct sources: what each GOLD table's own SQL reads from SILVER or BRONZE.
 TABLE_SOURCES: dict[str, tuple[str, ...]] = {
-    "TEAM_SEASON_SUMMARY": (LEGACY_DB,),
-    "FRANCHISES": (LEGACY_DB,),
+    "TEAM_SEASON_SUMMARY": (LEGACY_DB, CLUB_REFERENCE),
+    "FRANCHISES": (LEGACY_DB, CLUB_REFERENCE),
     "PLAYER_SEASON_BATTING": (LEGACY_DB,),
     "PLAYER_SEASON_PITCHING": (LEGACY_DB,),
-    "PLAYER_CAREER_BATTING": (LEGACY_DB,),
-    "PLAYER_CAREER_PITCHING": (LEGACY_DB,),
+    "PLAYER_CAREER_BATTING": (),
+    "PLAYER_CAREER_PITCHING": (),
     "TEAM_ROSTERS": (LEGACY_DB,),
     "DIM_PLAYER": (LEGACY_DB, VENDOR_REGISTER, MLB_ROSTERS),  # current-team columns come from rosters
     "TEAM_SEASON_HR_LEADERS": (LEGACY_DB,),
@@ -108,63 +133,107 @@ TABLE_SOURCES: dict[str, tuple[str, ...]] = {
     "CURRENT_ROSTERS": (MLB_ROSTERS,),
 }
 
+# Upstream dependencies: the GOLD tables of the same release each table's SQL reads.  The
+# sources of an upstream table reach this one indirectly; DATA_FRESHNESS lists them as
+# UPSTREAM lineage, naming the tables they arrive through.  Checked against the SQL by a test.
+TABLE_DEPENDENCIES: dict[str, tuple[str, ...]] = {
+    "TEAM_SEASON_SUMMARY": (),
+    "FRANCHISES": (),
+    "PLAYER_SEASON_BATTING": (),
+    "PLAYER_SEASON_PITCHING": (),
+    "PLAYER_CAREER_BATTING": ("PLAYER_SEASON_BATTING",),
+    "PLAYER_CAREER_PITCHING": ("PLAYER_SEASON_PITCHING",),
+    "TEAM_ROSTERS": (),
+    "DIM_PLAYER": ("TEAM_ROSTERS",),
+    "TEAM_SEASON_HR_LEADERS": (),
+    "SCOUTING_LATEST": (),
+    "PLAYER_ID_EXCEPTIONS": (),
+    "CURRENT_ROSTERS": ("DIM_PLAYER", "FRANCHISES", "TEAM_SEASON_SUMMARY"),
+}
+
 FULL_BUILD = frozenset(SOURCES)
 ROSTER_REFRESH = frozenset({MLB_ROSTERS})
+ROSTER_TABLES = frozenset({"CURRENT_ROSTERS", "DIM_PLAYER"})  # rebuilt (DIM_PLAYER: current-team columns)
+
+
+def all_sources(table: str) -> set[str]:
+    """Direct and upstream sources of a table."""
+    found = set(TABLE_SOURCES[table])
+    for dep in TABLE_DEPENDENCIES[table]:
+        found |= all_sources(dep)
+    return found
+
+
+def lineage_entries(table: str) -> list[tuple[str, str, str | None]]:
+    """(source, DIRECT or UPSTREAM, via) for a table; via names the upstream tables a source arrives through."""
+    out = [(s, "DIRECT", None) for s in TABLE_SOURCES[table]]
+    upstream: dict[str, list[str]] = {}
+    for dep in TABLE_DEPENDENCIES[table]:
+        for source in sorted(all_sources(dep)):
+            upstream.setdefault(source, []).append(f"GOLD.{dep}")
+    out += [(s, "UPSTREAM", ", ".join(via)) for s, via in sorted(upstream.items()) if s not in TABLE_SOURCES[table]]
+    return out
+
 
 FRESHNESS_COLUMNS = (
     "TABLE_NAME",
     "SOURCE",
+    "LINEAGE",
+    "VIA",
     "SOURCE_BATCH_ID",
+    "SOURCE_BATCH_IDS",
+    "SOURCE_EFFECTIVE_DATE_MIN",
     "SOURCE_EFFECTIVE_DATE",
     "SOURCE_EXTRACTED_AT",
+    "EXPECTED_INPUTS",
+    "RECEIVED_INPUTS",
+    "OUTSTANDING_INPUTS",
+    "COMPLETION_STATUS",
     "TRANSFORMED_AT",
     "ROW_COUNT",
     "RELEASE_ID",
 )
 FRESHNESS_DDL = """CREATE OR REPLACE TABLE {schema}.DATA_FRESHNESS (
-    TABLE_NAME            VARCHAR(200)  NOT NULL,  -- GOLD.<table>
-    SOURCE                VARCHAR(40)   NOT NULL,  -- LEGACY_DB, VENDOR_REGISTER, MLB_ROSTERS
-    SOURCE_BATCH_ID       VARCHAR(20),             -- the load batch the data came from
-    SOURCE_EFFECTIVE_DATE DATE,                    -- the date the source data describes
-    SOURCE_EXTRACTED_AT   TIMESTAMP_NTZ,           -- when it was extracted or received
-    TRANSFORMED_AT        TIMESTAMP_NTZ,           -- when this table was last built from it
-    ROW_COUNT             NUMBER(38,0),
-    RELEASE_ID            VARCHAR(20)   NOT NULL   -- publishing release; PUBLISHED_AT is in OPS.RELEASE_HISTORY
+    TABLE_NAME                VARCHAR(200)  NOT NULL,  -- GOLD.<table>
+    SOURCE                    VARCHAR(40)   NOT NULL,  -- LEGACY_DB, VENDOR_REGISTER, MLB_ROSTERS, CLUB_REFERENCE
+    LINEAGE                   VARCHAR(10)   NOT NULL,  -- DIRECT, or UPSTREAM through another GOLD table
+    VIA                       VARCHAR(500),            -- the upstream GOLD tables (UPSTREAM only)
+    SOURCE_BATCH_ID           VARCHAR(40),             -- the most recent contributing batch
+    SOURCE_BATCH_IDS          VARCHAR(4000),           -- every contributing batch
+    SOURCE_EFFECTIVE_DATE_MIN DATE,                    -- oldest date the inputs describe
+    SOURCE_EFFECTIVE_DATE     DATE,                    -- newest date the inputs describe
+    SOURCE_EXTRACTED_AT       TIMESTAMP_NTZ,           -- when the newest input was extracted or received
+    EXPECTED_INPUTS           NUMBER(38,0),            -- e.g. 30 club rosters
+    RECEIVED_INPUTS           NUMBER(38,0),
+    OUTSTANDING_INPUTS        NUMBER(38,0),            -- expected but not received
+    COMPLETION_STATUS         VARCHAR(10),             -- COMPLETE or PARTIAL
+    TRANSFORMED_AT            TIMESTAMP_NTZ,           -- when this table was last built
+    ROW_COUNT                 NUMBER(38,0),
+    RELEASE_ID                VARCHAR(20)   NOT NULL   -- publishing release; PUBLISHED_AT is in OPS.RELEASE_HISTORY
 )"""
 
 
-@dataclass(frozen=True)
-class SourceLineage:
-    batch_id: str | None
-    effective_date: object  # date
-    extracted_at: object  # datetime
-
-
-def _legacy_lineage(batch_id: str) -> SourceLineage:
-    """A legacy batch id is its extraction timestamp; the extract describes the database as of that day."""
-    extracted = datetime.strptime(batch_id, "%Y%m%dT%H%M%S")
-    return SourceLineage(batch_id, extracted.date(), extracted)
-
-
-SOURCE_LINEAGE_SQL = {
-    # The newest accepted register file, as SILVER.REGISTER reads it.
-    VENDOR_REGISTER: (
-        "SELECT MAX_BY(_BATCH_ID, _LOADED_AT), MAX(_FEED_DATE), MAX(_LOADED_AT) FROM BRONZE.CHADWICK_PEOPLE "
-        "WHERE _FEED_DATE = (SELECT MAX(_FEED_DATE) FROM BRONZE.CHADWICK_PEOPLE)"
-    ),
-    # The newest roster payloads, as CURRENT_ROSTERS reads them.
-    MLB_ROSTERS: "SELECT MAX_BY(_BATCH_ID, _LOADED_AT), MAX(ROSTER_DATE), MAX(_LOADED_AT) FROM BRONZE.MLB_ROSTER_RAW",
-}
-
-
-def _source_lineage(cur, source: str, legacy_batch_id: str | None) -> SourceLineage:
-    if source == LEGACY_DB:
-        if legacy_batch_id is None:
-            raise ReleaseError("A release that rebuilds legacy data must name the legacy batch it was built from")
-        return _legacy_lineage(legacy_batch_id)
-    cur.execute(SOURCE_LINEAGE_SQL[source])
-    row = cur.fetchone() or (None, None, None)
-    return SourceLineage(*row)
+def summarize_inputs(inputs, source: str) -> tuple:
+    """Lineage values for one source from a release's inputs (see FRESHNESS_DDL, columns 5 to 13)."""
+    rows = [i for i in inputs if i.source == source]
+    received = [i for i in rows if i.status == "RECEIVED"]
+    expected = [i for i in rows if i.expected]
+    outstanding = [i for i in expected if i.status != "RECEIVED"]
+    dates = sorted(i.effective_date for i in received if i.effective_date is not None)
+    loaded = [i for i in received if i.loaded_at is not None]
+    latest = max(loaded, key=lambda i: i.loaded_at) if loaded else (received[0] if received else None)
+    batches = sorted({i.batch_id for i in received if i.batch_id})
+    return (
+        latest.batch_id if latest else None,
+        ",".join(batches)[:4000] or None,
+        dates[0] if dates else None,
+        dates[-1] if dates else None,
+        latest.loaded_at if latest else None,
+        len(expected),
+        len([i for i in expected if i.status == "RECEIVED"]),
+        len(outstanding),
+        "PARTIAL" if outstanding or not received else "COMPLETE",
+    )
 
 
 # ---------------------------------------------------------------- release mechanics
@@ -202,15 +271,17 @@ def begin_candidate(conn) -> None:
 def candidate_from_published(conn) -> None:
     """Start a candidate as a zero-copy clone of the published release (for partial refreshes).
 
-    DATA_FRESHNESS is cloned too, so the tables that are not rebuilt keep their lineage.
+    DATA_FRESHNESS and RELEASE_INPUTS are cloned too, so the tables that are not rebuilt keep
+    their lineage and the release records the inputs they were built from.
     """
     cur = conn.cursor()
     published = _tables_in(cur, PUBLISHED)
-    missing = sorted((set(gold_tables()) | {"DATA_FRESHNESS"}) - published)
+    carried = ["DATA_FRESHNESS", "RELEASE_INPUTS"]
+    missing = sorted((set(gold_tables()) | set(carried)) - published)
     if missing:
         raise ReleaseError(f"GOLD has no complete release to refresh from (missing {missing}); run a full build")
     begin_candidate(conn)
-    for table in [*gold_tables(), "DATA_FRESHNESS"]:
+    for table in [*gold_tables(), *carried]:
         cur.execute(f"CREATE OR REPLACE TABLE {CANDIDATE}.{table} CLONE {PUBLISHED}.{table}")
 
 
@@ -228,6 +299,15 @@ def _history(cur, release_id: str | None) -> dict | None:
     return {"release_id": row[0], "previous_release_id": row[1], "status": row[2], "published_at": row[3]}
 
 
+def require_published(conn, release_id: str) -> dict:
+    """The history entry of a release that was published successfully at some point."""
+    entry = _history(conn.cursor(), release_id)
+    if not entry or entry["published_at"] is None:
+        status = entry["status"] if entry else "not recorded"
+        raise ReleaseError(f"Release {release_id} was never published successfully (status {status})")
+    return entry
+
+
 def _set_status(cur, release_id: str, status: str, detail: str, *, published: bool = False) -> None:
     published_at = ", PUBLISHED_AT = COALESCE(PUBLISHED_AT, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ)" if published else ""
     cur.execute(
@@ -237,15 +317,24 @@ def _set_status(cur, release_id: str, status: str, detail: str, *, published: bo
     )
 
 
-def _record_prepared(cur, release_id: str, previous: str | None, kind: str, batch: str | None, validation: str):
-    cur.execute(f"DELETE FROM {HISTORY} WHERE RELEASE_ID = %s AND STATUS IN ('PREPARED', 'FAILED')", (release_id,))
+def _record_prepared(
+    cur,
+    release_id: str,
+    previous: str | None,
+    kind: str,
+    batch: str | None,
+    validation: str,
+    run_id: str | None,
+    restored_from: str | None,
+) -> None:
     if _history(cur, release_id):
-        raise ReleaseError(f"Release {release_id} was already published; use a new release id")
+        raise ReleaseError(f"Release id {release_id} has already been used; every publication needs a new release id")
     cur.execute(
         f"INSERT INTO {HISTORY} (RELEASE_ID, PREVIOUS_RELEASE_ID, KIND, STATUS, SOURCE_BATCH_ID, VALIDATION_STATUS, "
-        "PREPARED_AT, UPDATED_AT) SELECT %s, %s, %s, 'PREPARED', %s, %s, "
+        "TRANSFORMATION_RUN_ID, RESTORED_FROM_RELEASE_ID, PREPARED_AT, UPDATED_AT) "
+        "SELECT %s, %s, %s, 'PREPARED', %s, %s, %s, %s, "
         "CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ",
-        (release_id, previous, kind, batch, validation[:400]),
+        (release_id, previous, kind, batch, validation[:400], run_id, restored_from),
     )
 
 
@@ -339,33 +428,43 @@ def publish_release(
     *,
     kind: str = "FULL",
     rebuilt_sources: frozenset[str] = FULL_BUILD,
-    legacy_batch_id: str | None = None,
+    rebuilt_tables: frozenset[str] | None = None,
+    transformation_run_id: str | None = None,
+    restored_from: str | None = None,
     validation: str = "Data quality and report parity passed",
 ) -> list[str]:
     """Publish the candidate in GOLD_STAGING as the new GOLD release, atomically.
 
-    rebuilt_sources: the sources this release read afresh.  Lineage for the others is
-    carried over from the candidate's DATA_FRESHNESS (cloned from the live release).
+    release_id: a new id for this publication; ids are never reused (a restoration of a
+    past release is a new publication that records RESTORED_FROM_RELEASE_ID).
+    rebuilt_sources / rebuilt_tables: what this release built afresh.  Source lineage always
+    comes from the candidate's RELEASE_INPUTS; the build time of tables not rebuilt is carried
+    over from the candidate's DATA_FRESHNESS (cloned from the live release).
     """
+    from bbdp import release_inputs
+
     if not BATCH_RE.match(release_id):
         raise ValueError(f"Invalid release id {release_id!r}")
+    rebuilt_tables = frozenset(TABLE_SOURCES) if rebuilt_tables is None else rebuilt_tables
     cur = conn.cursor()
     reconcile_release_state(conn)
+    if _history(cur, release_id):
+        raise ReleaseError(f"Release id {release_id} has already been used; every publication needs a new release id")
     expected = gold_tables()
-    if set(expected) != set(TABLE_SOURCES):
-        differing = sorted(set(expected) ^ set(TABLE_SOURCES))
-        raise ReleaseError(f"TABLE_SOURCES does not match the gold SQL files: {differing}")
+    if set(expected) != set(TABLE_SOURCES) or set(expected) != set(TABLE_DEPENDENCIES):
+        differing = sorted((set(expected) ^ set(TABLE_SOURCES)) | (set(expected) ^ set(TABLE_DEPENDENCIES)))
+        raise ReleaseError(f"The lineage catalog does not match the gold SQL files: {differing}")
     stats = _table_stats(cur, CANDIDATE)
-    missing = sorted(set(expected) - set(stats))
+    missing = sorted((set(expected) | {"RELEASE_INPUTS"}) - set(stats))
     if missing:
         raise ReleaseError(f"Candidate is incomplete; GOLD not published.  Missing: {missing}")
     for extra in sorted(set(stats) - set(expected) - set(RELEASE_TABLES)):
         cur.execute(f"DROP TABLE {CANDIDATE}.{extra}")  # a table no longer built must not be republished
+    inputs = release_inputs.read_candidate(cur)
 
     previous = _release_id(cur, PUBLISHED)
-    legacy_batch_id = legacy_batch_id or (release_id if LEGACY_DB in rebuilt_sources else None)
-    lineage = _write_freshness(cur, release_id, stats, rebuilt_sources, legacy_batch_id)
-    primary = LEGACY_DB if LEGACY_DB in lineage else sorted(lineage)[0]
+    _write_freshness(cur, release_id, stats, inputs, rebuilt_sources, rebuilt_tables)
+    primary = LEGACY_DB if LEGACY_DB in rebuilt_sources else sorted(rebuilt_sources)[0]
     cur.execute(
         f"CREATE OR REPLACE TABLE {CANDIDATE}.RELEASE AS SELECT %s AS RELEASE_ID, %s AS KIND, "
         "%s AS PREVIOUS_RELEASE_ID, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ AS PREPARED_AT, "
@@ -374,7 +473,17 @@ def publish_release(
     )
     if _release_id(cur, CANDIDATE) != release_id:
         raise ReleaseError("Candidate release record was not written; GOLD not published")
-    _record_prepared(cur, release_id, previous, kind, lineage[primary].batch_id, validation)
+    _record_prepared(
+        cur,
+        release_id,
+        previous,
+        kind,
+        summarize_inputs(inputs, primary)[0],
+        validation,
+        transformation_run_id,
+        restored_from,
+    )
+    release_inputs.persist(cur, release_id, inputs)
 
     try:
         live = _swap(cur, release_id)
@@ -398,34 +507,33 @@ def _live_or_none(cur) -> str | None:
         return None
 
 
-def _write_freshness(cur, release_id, stats, rebuilt_sources, legacy_batch_id) -> dict[str, SourceLineage]:
-    carried: dict[tuple[str, str], tuple] = {}
-    if rebuilt_sources != FULL_BUILD:
-        cur.execute(
-            "SELECT TABLE_NAME, SOURCE, SOURCE_BATCH_ID, SOURCE_EFFECTIVE_DATE, SOURCE_EXTRACTED_AT, TRANSFORMED_AT "
-            f"FROM {CANDIDATE}.DATA_FRESHNESS"
-        )
-        carried = {(r[0], r[1]): r[2:] for r in cur.fetchall()}
-    lineage = {s: _source_lineage(cur, s, legacy_batch_id) for s in sorted(rebuilt_sources)}
+def _write_freshness(cur, release_id, stats, inputs, rebuilt_sources, rebuilt_tables) -> None:
+    """One row per table and source (direct or upstream), from the release's recorded inputs."""
+    carried: dict[tuple[str, str], object] = {}
+    if rebuilt_tables != frozenset(TABLE_SOURCES):
+        cur.execute(f"SELECT TABLE_NAME, SOURCE, TRANSFORMED_AT FROM {CANDIDATE}.DATA_FRESHNESS")
+        carried = {(r[0], r[1]): r[2] for r in cur.fetchall()}
+    summaries = {s: summarize_inputs(inputs, s) for s in SOURCES}
     rows = []
-    for table, sources in TABLE_SOURCES.items():
+    for table in TABLE_SOURCES:
         row_count, last_altered = stats[table]
-        for source in sources:
-            if source in lineage:
-                lin = lineage[source]
-                values = (lin.batch_id, lin.effective_date, lin.extracted_at, last_altered)
+        for source, lineage, via in lineage_entries(table):
+            if not any(i.source == source for i in inputs):
+                raise ReleaseError(f"No recorded input for {source}, which GOLD.{table} depends on")
+            rebuilt_now = table in rebuilt_tables and (lineage == "UPSTREAM" or source in rebuilt_sources)
+            if rebuilt_now:
+                transformed = last_altered
             elif (f"GOLD.{table}", source) in carried:
-                values = carried[(f"GOLD.{table}", source)]
+                transformed = carried[(f"GOLD.{table}", source)]
             else:
-                raise ReleaseError(f"No lineage for GOLD.{table} from {source}: neither rebuilt nor carried over")
-            rows.append((f"GOLD.{table}", source, *values, row_count, release_id))
+                raise ReleaseError(f"No build time for GOLD.{table} from {source}: neither rebuilt nor carried over")
+            rows.append((f"GOLD.{table}", source, lineage, via, *summaries[source], transformed, row_count, release_id))
     cur.execute(FRESHNESS_DDL.format(schema=CANDIDATE))
     cur.executemany(
         f"INSERT INTO {CANDIDATE}.DATA_FRESHNESS ({', '.join(FRESHNESS_COLUMNS)}) "
         f"VALUES ({', '.join(['%s'] * len(FRESHNESS_COLUMNS))})",
         rows,
     )
-    return lineage
 
 
 def rollback_release(conn) -> str:

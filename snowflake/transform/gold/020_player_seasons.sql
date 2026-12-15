@@ -8,7 +8,12 @@ WITH stints AS (
         PLAYER_ID, SEASON,
         SUM(G) AS G, SUM(AB) AS AB, SUM(R) AS R, SUM(H) AS H, SUM(DOUBLES) AS DOUBLES,
         SUM(TRIPLES) AS TRIPLES, SUM(HR) AS HR, SUM(RBI) AS RBI, SUM(SB) AS SB, SUM(CS) AS CS,
-        SUM(BB) AS BB, SUM(SO) AS SO, SUM(HBP) AS HBP, SUM(SF) AS SF, SUM(SH) AS SH,
+        SUM(BB) AS BB, SUM(SO) AS SO,
+        -- Metric-specific default: hit by pitch, sacrifice flies and sacrifice hits were not
+        -- recorded in many early seasons.  Plate appearances and on-base percentage count an
+        -- unrecorded value as zero (the legacy report's definition); every other statistic,
+        -- strikeouts included, stays NULL when the source did not record it.
+        SUM(COALESCE(HBP, 0)) AS HBP, SUM(COALESCE(SF, 0)) AS SF, SUM(COALESCE(SH, 0)) AS SH,
         COUNT(*) AS STINTS,
         LISTAGG(TEAM_ID, '/') WITHIN GROUP (ORDER BY STINT) AS TEAMS,
         MAX_BY(TEAM_ID, STINT) AS LAST_TEAM_ID

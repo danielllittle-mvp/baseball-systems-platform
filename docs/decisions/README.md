@@ -13,3 +13,5 @@
 | [0009](0009-api-reads-snowflake-directly.md) | The API reads Snowflake directly | Accepted |
 | [0010](0010-authentication-roles-and-scouting-separation.md) | Authentication, roles, and separation of scouting data | Accepted |
 | [0011](0011-parity-is-not-correctness.md) | Migration parity and baseball correctness are validated separately | Accepted |
+| [0012](0012-release-inputs-and-identifiers.md) | Release inputs and separate identifiers | Accepted |
+| [0013](0013-record-policy-and-unknown-values.md) | Record policy for legacy extracts, and unknown values | Accepted |

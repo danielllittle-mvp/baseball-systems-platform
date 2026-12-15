@@ -204,9 +204,13 @@ class FakeRun:
 def wired(monkeypatch):
     order: list[str] = []
 
+    class Conn:
+        def cursor(self):
+            return self
+
     @contextlib.contextmanager
     def fake_conn(*_a, **_k):
-        yield object()
+        yield Conn()
 
     @contextlib.contextmanager
     def fake_run(*_a, **_k):
@@ -218,7 +222,28 @@ def wired(monkeypatch):
     monkeypatch.setattr(pipelines, "_check_candidate", lambda *a, **k: order.append("data_quality"))
     monkeypatch.setattr(pipelines.transform, "run_layer", lambda *a, **k: order.append(f"build:{a[1]}") or 1)
     monkeypatch.setattr(pipelines.transform, "begin_candidate", lambda *a: order.append("begin_candidate"))
-    monkeypatch.setattr(pipelines.transform, "publish_release", lambda *a, **k: order.append("publish") or ["X"])
+    published = {}
+    monkeypatch.setattr(
+        pipelines.transform,
+        "publish_release",
+        lambda *a, **k: order.append("publish") or published.update(k) or ["X"],
+    )
+    monkeypatch.setattr(pipelines.transform, "require_published", lambda *a: order.append("require_published"))
+    monkeypatch.setattr(pipelines.release_inputs, "resolve_full", lambda *a, **k: order.append("resolve_inputs") or [])
+    monkeypatch.setattr(
+        pipelines.release_inputs, "for_restoration", lambda *a, **k: order.append("recorded_inputs") or []
+    )
+    monkeypatch.setattr(pipelines.release_inputs, "write_candidate", lambda *a: order.append("write_inputs"))
+    monkeypatch.setattr(
+        pipelines.release_inputs,
+        "silver_variables",
+        lambda _i: {
+            "batch_id": "20261201T050000",
+            "vendor_feed_date": "2026-12-13",
+            "vendor_batch_id": "20261213T050000",
+        },
+    )
+    monkeypatch.setattr(pipelines, "_published", published, raising=False)
     return order, monkeypatch
 
 
@@ -235,6 +260,42 @@ def test_parity_runs_on_the_candidate_before_the_swap(wired):
     pipelines.step_build_and_publish("20261214T060000")
     assert seen["schema"] == "GOLD_STAGING"
     assert order.index("data_quality") < order.index("parity") < order.index("publish")
+
+
+def test_a_full_build_records_its_inputs_before_the_gold_sql_and_gets_a_new_release_id(wired):
+    order, monkeypatch = wired
+    monkeypatch.setattr(pipelines.parity, "run_parity", lambda *a: [])
+    release = pipelines.step_build_and_publish("20261214T060000")
+    assert release != "20261214T060000"  # the release id names the publication, not the source batch
+    assert order.index("resolve_inputs") < order.index("build:silver")
+    assert order.index("write_inputs") < order.index("build:gold")
+    assert pipelines._published["kind"] == "FULL" and pipelines._published["transformation_run_id"] == "run-1"
+
+
+def test_a_restoration_rebuilds_recorded_inputs_without_parity(wired):
+    order, monkeypatch = wired
+    monkeypatch.setattr(pipelines.parity, "run_parity", lambda *a: pytest.fail("parity runs against current data"))
+    release = pipelines.restore_release("20261213T061502")
+    assert release != "20261213T061502"
+    assert order.index("require_published") < order.index("recorded_inputs") < order.index("build:silver")
+    assert "data_quality" in order and "publish" in order
+    assert pipelines._published["kind"] == "RESTORE" and pipelines._published["restored_from"] == "20261213T061502"
+
+
+def test_a_batch_is_never_re_extracted_under_an_earlier_id(tmp_path, monkeypatch):
+    """Data architecture review DATA-001: no current data under a historical batch id."""
+    monkeypatch.setattr(pipelines, "get_settings", lambda: type("S", (), {"data_dir": tmp_path})())
+    monkeypatch.setattr(pipelines.extract, "extract_all", lambda *a: pytest.fail("must not extract"))
+    with pytest.raises(pipelines.BatchNotAvailable, match="restore-release"):
+        pipelines.legacy_migration("20261201T060000")
+
+
+def test_an_extract_is_identified_by_the_moment_it_ran(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(pipelines.extract, "extract_all", lambda b: seen.setdefault("id", b) and {"tables": {}})
+    monkeypatch.setattr(pipelines, "new_batch_id", lambda: "20261215T080000")
+    pipelines.step_extract()
+    assert seen["id"] == "20261215T080000"
 
 
 def test_parity_mismatch_stops_the_release(wired):

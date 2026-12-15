@@ -49,7 +49,7 @@ def write_extracts(out_dir: Path) -> dict:
 
 @pytest.fixture(scope="module")
 def conn(tmp_path_factory):
-    from bbdp import load_bronze, migrate, transform, vendor_feed
+    from bbdp import load_bronze, migrate, release_inputs, transform, vendor_feed
     from bbdp.connections import snowflake
 
     database = f"BASEBALL_OPS_CI_{uuid.uuid4().hex[:8].upper()}"
@@ -62,8 +62,16 @@ def conn(tmp_path_factory):
         with snowflake(**ENGINEER, database=database) as c:
             load_bronze.load_all(c, extracts, BATCH, manifest)
             vendor_feed.load_feed(c, FIXTURES / "chadwick" / "people.csv", FEED_DATE, BATCH)
-            transform.run_layer(c, "silver", BATCH)
-            transform.run_layer(c, "gold", BATCH, gold_schema="GOLD_STAGING")
+            # The fixtures carry no MLB rosters: this release deliberately expects none.
+            inputs = release_inputs.resolve_full(
+                c.cursor(), BATCH, FEED_DATE, release_inputs.RosterExpectation(team_ids=())
+            )
+            variables = release_inputs.silver_variables(inputs)
+            transform.run_layer(c, "silver", BATCH, variables=variables)
+            transform.begin_candidate(c)
+            release_inputs.write_candidate(c, inputs)
+            transform.run_layer(c, "gold", BATCH, gold_schema="GOLD_STAGING", variables=variables)
+            c.variables = variables
             yield c
     finally:
         with snowflake(**ENGINEER, database=None) as admin:
@@ -88,8 +96,15 @@ def test_every_gold_table_is_built(conn):
 def test_no_blocking_data_quality_failures(conn):
     from bbdp import dq
 
-    results = dq.run_checks(conn, dq.load_checks(), {"batch_id": BATCH, "gold": "GOLD_STAGING"})
+    results = dq.run_checks(conn, dq.load_checks(), {**conn.variables, "gold": "GOLD_STAGING"})
     assert [(r.check.name, r.failing_rows) for r in results if r.blocks_publish] == []
+
+
+def test_record_policy_finds_no_conflicts_in_the_fixtures(conn):
+    assert scalar(conn, "SELECT COUNT(*) FROM SILVER.RECORD_EXCEPTIONS WHERE REASON <> 'EXACT_DUPLICATE'") == 0
+    assert scalar(conn, "SELECT COUNT(*) FROM SILVER.STG_LAHMAN_BATTING") == scalar(
+        conn, "SELECT COUNT(*) FROM SILVER.BATTING"
+    )
 
 
 def test_bronze_loads_every_fixture_row(conn):
@@ -206,8 +221,11 @@ def test_hr_leaders_combine_stints_with_the_same_team(conn):
 def test_zz_release_publish_and_rollback(conn):
     from bbdp import transform
 
-    transform.publish_release(conn, BATCH)
-    assert scalar(conn, "SELECT RELEASE_ID FROM GOLD.RELEASE") == BATCH
+    first = "20261214T121500"  # a release id names a publication; BATCH is its source extraction
+    transform.publish_release(conn, first)
+    assert scalar(conn, "SELECT RELEASE_ID FROM GOLD.RELEASE") == first
+    assert scalar(conn, "SELECT SOURCE_BATCH_ID FROM OPS.RELEASE_HISTORY WHERE RELEASE_ID = %s", (first,)) == BATCH
+    assert scalar(conn, "SELECT COUNT(*) FROM OPS.RELEASE_INPUTS WHERE RELEASE_ID = %s", (first,)) >= 3
 
     # Scouting is readable by the scouting role only; the general application role cannot see it.
     cur = conn.cursor()
@@ -220,14 +238,16 @@ def test_zz_release_publish_and_rollback(conn):
         "WHERE TABLE_SCHEMA = 'SILVER' AND TABLE_NAME = 'SCOUTING_REPORTS'"
     )
     assert cur.fetchone()[0] == 0
-    pairs = sum(len(sources) for sources in transform.TABLE_SOURCES.values())
+    pairs = sum(len(transform.lineage_entries(t)) for t in transform.TABLE_SOURCES)
     assert scalar(conn, "SELECT COUNT(*) FROM GOLD.DATA_FRESHNESS") == pairs
-    assert scalar(conn, "SELECT STATUS FROM OPS.RELEASE_HISTORY WHERE RELEASE_ID = %s", (BATCH,)) == "PUBLISHED"
+    assert scalar(conn, "SELECT STATUS FROM OPS.RELEASE_HISTORY WHERE RELEASE_ID = %s", (first,)) == "PUBLISHED"
 
     # A roster-only release keeps the legacy lineage of the tables it cloned.
     second = "20261214T133000"
     transform.candidate_from_published(conn)
-    transform.publish_release(conn, second, kind="ROSTERS", rebuilt_sources=transform.ROSTER_REFRESH)
+    transform.publish_release(
+        conn, second, kind="ROSTERS", rebuilt_sources=transform.ROSTER_REFRESH, rebuilt_tables=transform.ROSTER_TABLES
+    )
     assert scalar(conn, "SELECT RELEASE_ID FROM GOLD.RELEASE") == second
     assert (
         scalar(
@@ -246,8 +266,8 @@ def test_zz_release_publish_and_rollback(conn):
         if r[cols.index("privilege")] == "SELECT" and r[cols.index("grantee_name")] in transform.READER_ROLES
     ]
 
-    assert transform.rollback_release(conn) == BATCH
-    assert scalar(conn, "SELECT RELEASE_ID FROM GOLD.RELEASE") == BATCH
+    assert transform.rollback_release(conn) == first
+    assert scalar(conn, "SELECT RELEASE_ID FROM GOLD.RELEASE") == first
     assert scalar(conn, "SELECT STATUS FROM OPS.RELEASE_HISTORY WHERE RELEASE_ID = %s", (second,)) == "ROLLED_BACK"
     with pytest.raises(transform.ReleaseError, match="rollback refused"):
         transform.rollback_release(conn)  # the withdrawn release is never promoted again

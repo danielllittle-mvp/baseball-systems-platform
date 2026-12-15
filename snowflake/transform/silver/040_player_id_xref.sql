@@ -19,8 +19,11 @@ SELECT
     TRY_CAST(MLB_PLAYED_LAST AS INTEGER)     AS MLB_PLAYED_LAST,
     _FEED_DATE                               AS FEED_DATE
 FROM BRONZE.CHADWICK_PEOPLE
--- Use the most recent accepted vendor drop.
-WHERE _FEED_DATE = (SELECT MAX(_FEED_DATE) FROM BRONZE.CHADWICK_PEOPLE)
+-- The vendor file this release uses, named in its recorded inputs (bbdp/release_inputs.py):
+-- normally the newest accepted file; for a restoration, the file the original release used.
+WHERE _FEED_DATE = '{{vendor_feed_date}}' AND _BATCH_ID = '{{vendor_batch_id}}'
+-- A person delivered twice with different values is reported by the data quality check
+-- vendor_register_conflicting_records (ERROR); exact repeats collapse to one row here.
 QUALIFY ROW_NUMBER() OVER (PARTITION BY KEY_PERSON ORDER BY _SOURCE_ROW DESC) = 1;
 
 CREATE OR REPLACE TABLE SILVER.PLAYER_ID_XREF AS

@@ -59,8 +59,15 @@ export function DataHealthPage() {
           <DataTable dense rows={freshness} rowKey={(r) => `${r.tableName}-${r.source}`}
             columns={[
               { key: 't', header: 'Table', value: (r) => r.tableName },
-              { key: 's', header: 'Source', value: (r) => r.source },
-              { key: 'd', header: 'Data as of', value: (r) => r.sourceEffectiveDate, render: (r) => date(r.sourceEffectiveDate) },
+              { key: 's', header: 'Source', value: (r) => r.source,
+                render: (r) => (r.lineage === 'UPSTREAM' ? <span title={`through ${r.via ?? ''}`}>{r.source} (via)</span> : r.source) },
+              { key: 'd', header: 'Data as of', value: (r) => r.sourceEffectiveDate,
+                render: (r) => (r.sourceEffectiveDateMin && r.sourceEffectiveDateMin !== r.sourceEffectiveDate
+                  ? `${date(r.sourceEffectiveDateMin)} – ${date(r.sourceEffectiveDate)}` : date(r.sourceEffectiveDate)) },
+              { key: 'i', header: 'Inputs', value: (r) => r.receivedInputs ?? null,
+                render: (r) => (r.expectedInputs
+                  ? <Badge tone={r.completionStatus === 'COMPLETE' ? 'green' : 'red'}>{r.receivedInputs}/{r.expectedInputs}</Badge>
+                  : '—') },
               { key: 'x', header: 'Built', value: (r) => r.transformedAt, render: (r) => dateTime(r.transformedAt) },
               { key: 'p', header: 'Published', value: (r) => r.publishedAt, render: (r) => dateTime(r.publishedAt) },
               { key: 'n', header: 'Rows', value: (r) => r.rowCount, render: (r) => int(r.rowCount), align: 'right' },

@@ -20,6 +20,4 @@ SELECT
     TRY_CAST(DEBUT AS DATE)                           AS DEBUT_DATE,
     TRY_CAST(FINALGAME AS DATE)                       AS FINAL_GAME_DATE,
     _BATCH_ID                                         AS SOURCE_BATCH_ID
-FROM BRONZE.LAHMAN_PEOPLE
-WHERE _BATCH_ID = '{{batch_id}}'
-QUALIFY ROW_NUMBER() OVER (PARTITION BY TRIM(PLAYERID) ORDER BY _SOURCE_ROW DESC) = 1;
+FROM SILVER.STG_LAHMAN_PEOPLE;  -- one valid row per key (bbdp/record_policy.py)

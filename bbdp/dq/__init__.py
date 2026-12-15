@@ -51,7 +51,11 @@ RELEASE_KINDS = {"FULL", "ROSTERS"}
 def load_checks(
     path: Path = CHECKS_FILE, layers: set[str] | None = None, release_kind: str | None = None
 ) -> list[DQCheck]:
+    from bbdp import record_policy
+
     raw = yaml.safe_load(path.read_text())["checks"]
+    if path == CHECKS_FILE:
+        raw += record_policy.numeric_checks()  # one per legacy table, generated from the catalog
     checks = [DQCheck(**{k: (tuple(v) if k == "releases" else v) for k, v in item.items()}) for item in raw]
     names = [c.name for c in checks]
     if len(names) != len(set(names)):

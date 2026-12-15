@@ -68,7 +68,7 @@ The file failed validation (header, blank keys, non-numeric ids, or a volume dro
 ## Recovery and backfills
 
 * Every step is idempotent for its batch or date: loads delete their own batch before `COPY ... FORCE = TRUE`, and gold is rebuilt from the reconciled batch.
-* Re-run a legacy batch: `python -m bbdp.pipelines legacy-migration --batch-id <batch>` (reuses the extract if present).
+* Resume a legacy batch whose extract is on this machine (for example after fixing a failed gate): `python -m bbdp.pipelines legacy-migration --batch-id <batch>`.  It is refused when the extract is not there: a new extract would record today's SQL Server data under an earlier batch id.
 * Rebuild roster history: `airflow dags backfill mlb_rosters_daily -s 2026-02-15 -e 2026-03-31`.
 * Roll back the latest release: `python -m bbdp.pipelines rollback-gold` (or `make rollback-gold`).  It swaps the previous release, kept in `GOLD_STAGING`, back into `GOLD` and confirms the release id in `GOLD.RELEASE`.  Pause the `legacy_migration_daily` and `mlb_rosters_daily` DAGs first, because the next build overwrites `GOLD_STAGING`.  Rollback is refused once a newer build has started, and whenever `GOLD_STAGING` does not hold the release recorded as live immediately before the current one (for example, a candidate whose publication failed).
 * Check which release is live and what happened to recent releases:
@@ -78,7 +78,7 @@ The file failed validation (header, blank keys, non-numeric ids, or a volume dro
   FROM OPS.RELEASE_HISTORY ORDER BY PREPARED_AT DESC LIMIT 10;
   ```
 * After a publish or rollback failed in a way that leaves the outcome unclear (a lost connection, an error during the swap): run `python -m bbdp.pipelines release-status` (or `make release-status`) before anything else.  It reads which release `GOLD` serves, locks `GOLD_STAGING` and verifies the lock, and settles any release left `PREPARED` as `PUBLISHED` or `FAILED`.  Every publish and rollback runs the same settlement first.
-* Restore an older state: re-run the batch that produced it, `python -m bbdp.pipelines legacy-migration --batch-id <batch>`.  Bronze keeps every batch, so the build, checks, and publish repeat for that batch and it becomes the live release.  Reconciliation runs again against the current SQL Server data, so if the source has changed since that batch, the run stops at the gate; fix forward with a new batch instead.  (Time Travel on individual tables is not a substitute: after each swap the name `GOLD.<table>` refers to a different table, and restoring tables one at a time would mix releases.)
+* Restore an older state: `python -m bbdp.pipelines restore-release --from-release <release id>`.  It rebuilds that release from its recorded inputs (`OPS.RELEASE_INPUTS`; bronze keeps every batch), runs every data quality check, and publishes a new release that records `RESTORED_FROM_RELEASE_ID`.  It is refused when any input is no longer in bronze exactly.  (Time Travel on individual tables is not a substitute: after each swap the name `GOLD.<table>` refers to a different table, and restoring tables one at a time would mix releases.)
 * Seed the legacy database again: `python -m bbdp.legacy load` validates every file first and replaces all tables in one transaction; a failure leaves the previous contents in place.
 
 ## Access and secrets
@@ -87,6 +87,7 @@ The file failed validation (header, blank keys, non-numeric ids, or a volume dro
 * The API uses a service user with two Snowflake roles: `BASEBALL_APP_READER` for general data and `BASEBALL_SCOUTING_READER`, used only for users with the `scouting` application role.
 * Application access is granted in the identity provider (app roles `viewer`, `scouting`, `ops`, `assistant`), not in the API.  Review role assignments with the quarterly access review.
 * Audit events (`"type":"audit"` in the API's log): `auth_failed`, `access_denied`, `scouting_read`, `ops_read`, `assistant_question`.  A burst of `auth_failed` from one address, or `access_denied` for `scouting`, is worth a look.
+* After upgrading to migration V010 (`OPS.RELEASE_INPUTS` and the identifier columns), releases published earlier have no recorded inputs and cannot be restored with `restore-release`; rollback still works for the most recent one.  Load rosters before the next full build, or set `ROSTER_EXPECTED_TEAM_IDS=none`, because the roster completeness checks now gate full builds too.
 * After upgrading to migration V009 (`OPS.RELEASE_HISTORY`), the live release is recorded on the next publish with kind `UNKNOWN` and no predecessor, so the first rollback is possible only after the first release published with history.
 * After upgrading to migration V008, re-run `python -m bbdp.migrate account` (it creates `BASEBALL_SCOUTING_READER`) before `python -m bbdp.migrate up`, then publish a release so the new per-table grants apply.
 * Quarterly: run `snowflake/ops/access_review.sql` and rotate keys.

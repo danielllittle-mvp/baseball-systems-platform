@@ -124,7 +124,7 @@ def test_data_quality_checks_are_well_formed():
     checks = load_checks()
     assert len(checks) >= 15
     assert any(c.severity == "ERROR" and c.layer == "GOLD" for c in checks)
-    assert all(c.sql.strip().upper().startswith("SELECT") for c in checks)
+    assert all(c.sql.strip().upper().startswith(("SELECT", "WITH")) for c in checks)
 
 
 def test_roster_releases_run_only_checks_that_read_the_candidate(tmp_path):

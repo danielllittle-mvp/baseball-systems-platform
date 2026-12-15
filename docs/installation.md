@@ -133,9 +133,12 @@ GRANT ROLE BASEBALL_SCOUTING_READER TO USER BASEBALL_APP_SVC;   -- used only for
 
 ```bash
 make vendor-feed               # today's player identifier feed
+make rosters                   # today's 40-man rosters for all 30 clubs (MLB Stats API)
 make pipeline                  # extract, load, reconcile, build, check (data quality and parity), publish
-make rosters publish-rosters   # optional: today's 40-man rosters, published as a new release
+make publish-rosters           # later, each day: refreshed rosters, published as a new release
 ```
+
+Each release records the exact inputs it was built from, and the roster checks expect a 40-man roster for every club, so load rosters before the first `make pipeline`.  Without network access to the MLB Stats API, set `ROSTER_EXPECTED_TEAM_IDS=none` in `.env` to publish a release that deliberately carries no current rosters; the checks then expect none.  A subset of clubs (for example, a partial load) is a comma-separated list of MLB team ids.
 
 `make vendor-feed` loads the register file that `make data` saved under that day's date (`data/landing/chadwick/<date>/`).  If you run it on a later day, pass the date: `python -m bbdp.pipelines vendor-register --feed-date <date>`.  `make pipeline` ends by publishing the first gold release.  If a gate fails, the run stops with the reason, and the runbook ([runbook.md](runbook.md)) describes the response.
 

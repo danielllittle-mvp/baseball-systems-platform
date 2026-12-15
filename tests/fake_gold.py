@@ -13,10 +13,33 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-from bbdp import transform
+from bbdp import release_inputs, transform
+from bbdp.release_inputs import ReleaseInput
 
 TABLES = transform.gold_tables()
 NOW = datetime(2026, 12, 14, 6, 0, 0)
+T = transform.FRESHNESS_COLUMNS.index("TRANSFORMED_AT")
+
+
+def default_inputs(legacy_batch: str = "20261201T050000", roster_date: date = date(2026, 12, 14)) -> list:
+    """Inputs of a build: a legacy batch, a vendor file, the franchise mapping, two club rosters."""
+    return [
+        release_inputs.legacy_input(legacy_batch),
+        ReleaseInput(
+            "VENDOR_REGISTER",
+            "REGISTER",
+            batch_id="20261213T050000",
+            effective_date=date(2026, 12, 13),
+            loaded_at=datetime(2026, 12, 13, 5, 0),
+        ),
+        release_inputs.reference_input(),
+        ReleaseInput(
+            "MLB_ROSTERS", "136/40Man", 136, "40Man", "20261214T130000", roster_date, datetime(2026, 12, 14, 13, 0)
+        ),
+        ReleaseInput(
+            "MLB_ROSTERS", "110/40Man", 110, "40Man", "20261214T130000", roster_date, datetime(2026, 12, 14, 13, 0)
+        ),
+    ]
 
 
 @dataclass
@@ -24,6 +47,7 @@ class SchemaObject:
     tables: dict[str, str] = field(default_factory=dict)  # table -> release id ("built" for fresh tables)
     grants: dict[str, set[str]] = field(default_factory=dict)  # table -> roles with SELECT
     freshness: list[tuple] = field(default_factory=list)
+    inputs: list[tuple] = field(default_factory=list)
 
 
 class FakeSnowflake:
@@ -33,16 +57,22 @@ class FakeSnowflake:
         self.statements: list[str] = []
         self.fail_on, self.fail_after = fail_on, fail_after
         self.fail_once_swapped, self.swapped = fail_once_swapped, False  # fail only after a swap took effect
-        self.vendor = ("20261213T050000", date(2026, 12, 13), datetime(2026, 12, 13, 5, 0))
-        self.rosters = ("20261214T130000", date(2026, 12, 14), datetime(2026, 12, 14, 13, 0))
+        self.ops_inputs: dict[str, list[tuple]] = {}  # OPS.RELEASE_INPUTS by release id
+        self.bronze_batches: set[tuple] = set()  # what BRONZE still holds, for restoration checks
         self._rows: list[tuple] = []
 
     # --- arranging state
-    def publish_state(self, schema: str, release: str, tables=TABLES, history: bool = True, previous=None):
-        obj = SchemaObject({t: release for t in tables} | {"DATA_FRESHNESS": release, "RELEASE": release})
+    def publish_state(self, schema: str, release: str, tables=TABLES, history: bool = True, previous=None, inputs=None):
+        obj = SchemaObject(
+            {t: release for t in tables} | {"DATA_FRESHNESS": release, "RELEASE_INPUTS": release, "RELEASE": release}
+        )
+        width = len(transform.FRESHNESS_COLUMNS)
         obj.freshness = [
-            (f"GOLD.{t}", s, release, date(2026, 12, 1), NOW, NOW) for t in tables for s in transform.TABLE_SOURCES[t]
+            tuple([f"GOLD.{t}", s, kind, via] + [None] * (T - 4) + [NOW] + [None] * (width - T - 1))
+            for t in tables
+            for s, kind, via in transform.lineage_entries(t)
         ]
+        obj.inputs = [i.row() for i in (inputs or default_inputs())]
         if schema == "GOLD":
             obj.grants = {t: {transform.reader_for(t)} for t in obj.tables}
         self.schemas[schema] = obj
@@ -92,21 +122,37 @@ class FakeSnowflake:
             target.grants.pop(m.group(2), None)  # a clone of a table does not copy its grants
             if m.group(2) == "DATA_FRESHNESS":
                 target.freshness = list(source.freshness)
+            if m.group(2) == "RELEASE_INPUTS":
+                target.inputs = list(source.inputs)
         elif m := re.match(r"CREATE OR REPLACE TABLE (\w+)\.DATA_FRESHNESS \(", s):
             self.schemas[m.group(1)].tables["DATA_FRESHNESS"] = "built"
             self.schemas[m.group(1)].freshness = []
         elif m := re.match(r"INSERT INTO (GOLD\w*)\.DATA_FRESHNESS", s):
             self.schemas[m.group(1)].freshness.append(tuple(p))
-        elif m := re.match(r"SELECT TABLE_NAME, SOURCE, SOURCE_BATCH_ID.* FROM (\w+)\.DATA_FRESHNESS", s):
-            self._rows = [r[:6] for r in self.schemas[m.group(1)].freshness]
+        elif m := re.match(r"SELECT TABLE_NAME, SOURCE, TRANSFORMED_AT FROM (\w+)\.DATA_FRESHNESS", s):
+            self._rows = [(r[0], r[1], r[T]) for r in self.schemas[m.group(1)].freshness]
+        elif m := re.match(r"CREATE OR REPLACE TABLE (\w+)\.RELEASE_INPUTS \(", s):
+            self.schemas[m.group(1)].tables["RELEASE_INPUTS"] = "built"
+            self.schemas[m.group(1)].inputs = []
+        elif m := re.match(r"INSERT INTO (GOLD\w*)\.RELEASE_INPUTS", s):
+            self.schemas[m.group(1)].inputs.append(tuple(p))
+        elif m := re.match(r"DELETE FROM (GOLD\w*)\.RELEASE_INPUTS WHERE SOURCE = %s", s):
+            obj = self.schemas[m.group(1)]
+            obj.inputs = [r for r in obj.inputs if r[0] != p[0]]
+        elif m := re.match(r"SELECT SOURCE, .* FROM (GOLD\w*)\.RELEASE_INPUTS", s):
+            self._rows = list(self.schemas[m.group(1)].inputs)
+        elif s.startswith("DELETE FROM OPS.RELEASE_INPUTS"):
+            self.ops_inputs.pop(p[0], None)
+        elif s.startswith("INSERT INTO OPS.RELEASE_INPUTS"):
+            self.ops_inputs.setdefault(p[0], []).append(tuple(p[1:]))
+        elif s.startswith("SELECT SOURCE, ") and "FROM OPS.RELEASE_INPUTS" in s:
+            self._rows = list(self.ops_inputs.get(p[0], []))
+        elif s.startswith("SELECT COUNT(*) FROM BRONZE."):
+            self._rows = [(1 if tuple(p) in self.bronze_batches else 0,)]
         elif m := re.match(r"CREATE OR REPLACE TABLE (\w+)\.RELEASE AS SELECT", s):
             self.schemas[m.group(1)].tables["RELEASE"] = p[0]
         elif m := re.match(r"CREATE OR REPLACE TABLE (\w+)\.(\w+) AS", s):
             self.schemas[m.group(1)].tables[m.group(2)] = "built"
-        elif "FROM BRONZE.CHADWICK_PEOPLE" in s:
-            self._rows = [self.vendor]
-        elif "FROM BRONZE.MLB_ROSTER_RAW" in s:
-            self._rows = [self.rosters]
         elif m := re.match(r"GRANT SELECT ON TABLE (\w+)\.(\w+) TO ROLE (\w+)", s):
             self.schemas[m.group(1)].grants.setdefault(m.group(2), set()).add(m.group(3))
         elif m := re.match(r"REVOKE SELECT ON ALL TABLES IN SCHEMA (\w+) FROM ROLE (\w+)", s):
@@ -135,7 +181,16 @@ class FakeSnowflake:
             if p[0] in h and h[p[0]]["status"] in ("PREPARED", "FAILED"):
                 del h[p[0]]
         elif s.startswith("INSERT INTO OPS.RELEASE_HISTORY (RELEASE_ID, PREVIOUS_RELEASE_ID"):
-            h[p[0]] = {"previous": p[1], "kind": p[2], "status": "PREPARED", "published_at": None, "batch": p[3]}
+            h[p[0]] = {
+                "previous": p[1],
+                "kind": p[2],
+                "status": "PREPARED",
+                "published_at": None,
+                "batch": p[3],
+                "validation": p[4],
+                "run_id": p[5],
+                "restored_from": p[6],
+            }
         elif s.startswith("INSERT INTO OPS.RELEASE_HISTORY (RELEASE_ID, KIND"):
             h[p[0]] = {"previous": None, "kind": "UNKNOWN", "status": "PUBLISHED", "published_at": NOW}
         elif s.startswith("UPDATE OPS.RELEASE_HISTORY"):
@@ -153,9 +208,10 @@ class FakeSnowflake:
         return self._rows[0] if self._rows else None
 
 
-def built_candidate(conn: FakeSnowflake, previous: str = "20261213T060000") -> None:
+def built_candidate(conn: FakeSnowflake, previous: str = "20261213T060000", inputs=None) -> None:
     """GOLD serves `previous`; GOLD_STAGING holds a freshly built, unpublished candidate."""
     conn.publish_state("GOLD", previous)
     transform.begin_candidate(conn)
+    release_inputs.write_candidate(conn, inputs or default_inputs("20261214T050000"))
     for t in TABLES:
         conn.schemas["GOLD_STAGING"].tables[t] = "built"

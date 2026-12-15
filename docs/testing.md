@@ -40,6 +40,19 @@
 | DA-007: responses spanning a publication | Multi-query responses come from one release, retried once, otherwise 503 | `app/api/test/release-consistency.test.ts` (`a player profile read across a publish...`, `a response that cannot be read from one release...`) |
 | DA-008: aggregated parity | Season, team-season and player-season comparisons catch offsetting errors | `tests/test_parity_gate.py::test_offsetting_player_errors_are_caught_although_every_total_matches`, `::test_a_row_missing_on_one_side_blocks` |
 
+## Regression tests for the data architecture review findings
+
+| Finding | Expected behavior | Test |
+|---|---|---|
+| DATA-001: historical restoration | A past release is rebuilt from its recorded inputs and published under a new release id with its original lineage; a batch is never re-extracted under an earlier id | `tests/test_gold_release.py::test_a_past_release_is_restored_as_a_new_release_with_its_original_lineage`, `::test_restoration_is_refused_when_an_input_is_no_longer_in_bronze`, `::test_a_release_id_is_never_reused`; `tests/test_parity_gate.py::test_a_restoration_rebuilds_recorded_inputs_without_parity`, `::test_a_batch_is_never_re_extracted_under_an_earlier_id`, `::test_an_extract_is_identified_by_the_moment_it_ran` |
+| DATA-002: empty rosters | Empty rosters, missing clubs and duplicate memberships block the release; volume, staleness and unresolved players warn | `tests/test_inputs_and_policy.py::test_completeness_is_checked_not_only_integrity`, `::test_roster_inputs_record_every_expected_club_including_missing_ones` |
+| DATA-003: empty leaderboards | Leaderboards are compared with an independent computation in both directions | Check `gold_hr_leaders_match_expected`; `tests/test_inputs_and_policy.py::test_completeness_is_checked_not_only_integrity` |
+| DATA-004: unknown as zero | Silver keeps NULL; numeric conversion is checked for every numeric column | `tests/test_inputs_and_policy.py::test_silver_never_turns_unknown_statistics_into_zero`, `::test_numeric_conversion_is_checked_for_every_numeric_column` |
+| DATA-005: roster loads | A failed reload keeps the previous snapshot | `tests/test_inputs_and_policy.py::test_a_failed_roster_reload_keeps_the_previous_snapshot` |
+| DATA-006: mixed-date rosters | Lineage gives the date range, input counts and completion status | `tests/test_gold_release.py::test_mixed_date_rosters_are_described_not_averaged`; `tests/test_inputs_and_policy.py::test_roster_and_vendor_sql_read_the_recorded_inputs_not_the_newest_data` |
+| DATA-007: derived lineage | Upstream dependencies are listed and checked against the SQL | `tests/test_gold_release.py::test_derived_tables_name_their_upstream_dependencies`; `tests/test_inputs_and_policy.py::test_dependency_catalog_matches_the_gold_sql` |
+| DATA-008: duplicates and conflicts | Exact repeats counted, conflicts and invalid keys quarantined and blocking | `tests/test_inputs_and_policy.py::test_every_legacy_table_goes_through_the_record_policy`, `::test_silver_reads_policy_staging_tables_not_last_row_wins`, `::test_conflicts_and_invalid_keys_block_the_release`; `tests/test_transforms_snowflake.py::test_record_policy_finds_no_conflicts_in_the_fixtures` |
+
 ## Conventions
 
 * A defect fix comes with a test that fails without the fix.

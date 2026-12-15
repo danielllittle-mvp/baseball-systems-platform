@@ -9,11 +9,12 @@ same path on Snowflake.
 from __future__ import annotations
 
 import re
+from datetime import date, datetime
 
 import pytest
 
-from bbdp import transform
-from tests.fake_gold import TABLES, FakeSnowflake, built_candidate
+from bbdp import release_inputs, transform
+from tests.fake_gold import TABLES, FakeSnowflake, built_candidate, default_inputs
 
 A, B, C = "20261213T060000", "20261214T060000", "20261215T060000"
 
@@ -37,10 +38,13 @@ def test_publish_swaps_a_complete_checked_release_in_one_operation():
 def test_publication_is_recorded_in_the_release_history():
     conn = FakeSnowflake()
     built_candidate(conn, A)
-    transform.publish_release(conn, B)
-    assert conn.history[B]["status"] == "PUBLISHED" and conn.history[B]["previous"] == A
-    assert conn.history[B]["published_at"] is not None and conn.history[B]["batch"] == B
+    transform.publish_release(conn, B, transformation_run_id="run-7")
+    entry = conn.history[B]
+    assert entry["status"] == "PUBLISHED" and entry["previous"] == A and entry["published_at"] is not None
+    # the release id names the publication; the source batch and the build run are recorded separately
+    assert entry["batch"] == "20261214T050000" and entry["run_id"] == "run-7" and entry["restored_from"] is None
     assert conn.history[A]["status"] == "SUPERSEDED"
+    assert len(conn.ops_inputs[B]) == len(default_inputs())  # exact inputs kept outside the GOLD schemas
 
 
 def test_incomplete_candidate_is_never_published():
@@ -53,7 +57,7 @@ def test_incomplete_candidate_is_never_published():
     assert not any(s.startswith("ALTER SCHEMA") for s in conn.statements)
 
 
-@pytest.mark.parametrize("failing", ["CREATE OR REPLACE TABLE GOLD_STAGING.RELEASE", "GRANT SELECT", "ALTER SCHEMA"])
+@pytest.mark.parametrize("failing", ["CREATE OR REPLACE TABLE GOLD_STAGING.RELEASE AS", "GRANT SELECT", "ALTER SCHEMA"])
 def test_any_failure_before_or_during_the_swap_leaves_gold_unchanged(failing):
     conn = FakeSnowflake(fail_on=failing)
     built_candidate(conn, A)
@@ -78,14 +82,26 @@ def test_rollback_after_a_failed_swap_never_promotes_the_failed_release():
     assert conn.live_release() == A  # the failed release stays unpublished
 
 
-def test_a_failed_release_id_can_be_retried():
+def test_a_failed_publication_is_retried_under_a_new_release_id():
     conn = FakeSnowflake(fail_on="ALTER SCHEMA")
     built_candidate(conn, A)
     with pytest.raises(RuntimeError):
         transform.publish_release(conn, B)
     conn.fail_on = None
+    with pytest.raises(transform.ReleaseError, match="already been used"):
+        transform.publish_release(conn, B)  # a release id names one publication attempt
+    transform.publish_release(conn, C)
+    assert conn.live_release() == C and conn.history[B]["status"] == "FAILED"
+
+
+def test_a_release_id_is_never_reused():
+    conn = FakeSnowflake()
+    built_candidate(conn, A)
     transform.publish_release(conn, B)
-    assert conn.live_release() == B and conn.history[B]["status"] == "PUBLISHED"
+    built_candidate(conn, B)
+    conn.history[B]["status"] = "PUBLISHED"
+    with pytest.raises(transform.ReleaseError, match="already been used"):
+        transform.publish_release(conn, A)
 
 
 def test_rollback_restores_the_previous_release():
@@ -194,9 +210,9 @@ def test_partial_refresh_starts_from_a_clone_of_the_live_release():
     assert "RELEASE" not in conn.schemas["GOLD_STAGING"].tables
     assert all(conn.schemas["GOLD_STAGING"].tables[t] == B for t in TABLES)
     conn.schemas["GOLD_STAGING"].tables["CURRENT_ROSTERS"] = "built"
-    transform.publish_release(conn, "20261214T133000", kind="ROSTERS", rebuilt_sources=transform.ROSTER_REFRESH)
+    publish_rosters(conn, "20261214T133000")
     assert conn.live_release() == "20261214T133000"
-    assert conn.history["20261214T133000"]["batch"] == conn.rosters[0]  # the roster batch it was built from
+    assert conn.history["20261214T133000"]["batch"] == "20261214T130000"  # the roster batch it was built from
 
 
 def test_partial_refresh_requires_a_published_release():
@@ -205,8 +221,24 @@ def test_partial_refresh_requires_a_published_release():
         transform.candidate_from_published(conn)
 
 
-def _lineage(conn) -> dict[tuple[str, str], tuple]:
-    return {(r[0], r[1]): r for r in conn.schemas["GOLD"].freshness}
+def publish_rosters(conn, release_id, rosters=None):
+    if rosters is not None:
+        release_inputs.replace_candidate_source(conn, "MLB_ROSTERS", rosters)
+    transform.publish_release(
+        conn,
+        release_id,
+        kind="ROSTERS",
+        rebuilt_sources=transform.ROSTER_REFRESH,
+        rebuilt_tables=transform.ROSTER_TABLES,
+    )
+
+
+COL = {c: i for i, c in enumerate(transform.FRESHNESS_COLUMNS)}
+
+
+def _lineage(conn) -> dict[tuple[str, str], dict]:
+    rows = conn.schemas["GOLD"].freshness
+    return {(r[0], r[1]): dict(zip(transform.FRESHNESS_COLUMNS, r, strict=True)) for r in rows}
 
 
 def test_full_build_lineage_names_every_source_of_every_table():
@@ -214,30 +246,127 @@ def test_full_build_lineage_names_every_source_of_every_table():
     built_candidate(conn, A)
     transform.publish_release(conn, B)
     rows = _lineage(conn)
-    assert set(rows) == {(f"GOLD.{t}", s) for t, sources in transform.TABLE_SOURCES.items() for s in sources}
+    expected = {(f"GOLD.{t}", s) for t in transform.TABLE_SOURCES for s, _, _ in transform.lineage_entries(t)}
+    assert set(rows) == expected
     legacy = rows[("GOLD.PLAYER_SEASON_BATTING", "LEGACY_DB")]
-    assert legacy[2] == B and str(legacy[3]) == "2026-12-14" and legacy[7] == B
-    assert rows[("GOLD.DIM_PLAYER", "VENDOR_REGISTER")][2] == conn.vendor[0]
-    assert rows[("GOLD.CURRENT_ROSTERS", "MLB_ROSTERS")][2] == conn.rosters[0]
+    assert legacy["SOURCE_BATCH_ID"] == "20261214T050000" and str(legacy["SOURCE_EFFECTIVE_DATE"]) == "2026-12-14"
+    assert legacy["RELEASE_ID"] == B and legacy["LINEAGE"] == "DIRECT"
+    assert rows[("GOLD.DIM_PLAYER", "VENDOR_REGISTER")]["SOURCE_BATCH_ID"] == "20261213T050000"
+    assert rows[("GOLD.CURRENT_ROSTERS", "MLB_ROSTERS")]["SOURCE_BATCH_ID"] == "20261214T130000"
+
+
+def test_derived_tables_name_their_upstream_dependencies():
+    """Data architecture review DATA-007: current rosters depend on player identity and franchises."""
+    conn = FakeSnowflake()
+    built_candidate(conn, A)
+    transform.publish_release(conn, B)
+    rows = _lineage(conn)
+    legacy = rows[("GOLD.CURRENT_ROSTERS", "LEGACY_DB")]
+    assert legacy["LINEAGE"] == "UPSTREAM"
+    assert set(legacy["VIA"].split(", ")) == {"GOLD.DIM_PLAYER", "GOLD.FRANCHISES", "GOLD.TEAM_SEASON_SUMMARY"}
+    assert rows[("GOLD.CURRENT_ROSTERS", "VENDOR_REGISTER")]["VIA"] == "GOLD.DIM_PLAYER"
+    assert rows[("GOLD.CURRENT_ROSTERS", "CLUB_REFERENCE")]["LINEAGE"] == "UPSTREAM"
+    assert rows[("GOLD.PLAYER_CAREER_BATTING", "LEGACY_DB")]["VIA"] == "GOLD.PLAYER_SEASON_BATTING"
 
 
 def test_roster_refresh_keeps_the_lineage_of_tables_it_did_not_rebuild():
     """Design review DA-005: republished is not refreshed."""
     conn = FakeSnowflake()
-    conn.publish_state("GOLD", B)  # built from source data as of December 1
+    conn.publish_state("GOLD", B, inputs=default_inputs("20261201T050000", roster_date=date(2026, 12, 1)))
     transform.candidate_from_published(conn)
     conn.schemas["GOLD_STAGING"].tables["CURRENT_ROSTERS"] = "built"
     roster_release = "20261214T133000"
-    transform.publish_release(conn, roster_release, kind="ROSTERS", rebuilt_sources=transform.ROSTER_REFRESH)
+    publish_rosters(conn, roster_release, rosters=[i for i in default_inputs() if i.source == "MLB_ROSTERS"])
     rows = _lineage(conn)
     batting = rows[("GOLD.PLAYER_SEASON_BATTING", "LEGACY_DB")]
-    assert batting[2] == B and str(batting[3]) == "2026-12-01"  # source batch and date unchanged
-    assert batting[7] == roster_release  # republished by the roster release
+    assert batting["SOURCE_BATCH_ID"] == "20261201T050000" and str(batting["SOURCE_EFFECTIVE_DATE"]) == "2026-12-01"
+    assert batting["RELEASE_ID"] == roster_release  # republished by the roster release
     rosters = rows[("GOLD.CURRENT_ROSTERS", "MLB_ROSTERS")]
-    assert rosters[2] == conn.rosters[0] and str(rosters[3]) == "2026-12-14"
-    # DIM_PLAYER: legacy attributes from the original build, current team from today's rosters
-    assert rows[("GOLD.DIM_PLAYER", "LEGACY_DB")][2] == B
-    assert rows[("GOLD.DIM_PLAYER", "MLB_ROSTERS")][2] == conn.rosters[0]
+    assert str(rosters["SOURCE_EFFECTIVE_DATE"]) == "2026-12-14"
+    assert rows[("GOLD.DIM_PLAYER", "LEGACY_DB")]["SOURCE_BATCH_ID"] == "20261201T050000"
+    assert rows[("GOLD.DIM_PLAYER", "MLB_ROSTERS")]["SOURCE_BATCH_ID"] == "20261214T130000"
+
+
+def test_mixed_date_rosters_are_described_not_averaged():
+    """Data architecture review DATA-006: four clubs, three dates, one club missing."""
+
+    def club(team, day):
+        return release_inputs.ReleaseInput(
+            "MLB_ROSTERS",
+            f"{team}/40Man",
+            team,
+            "40Man",
+            f"202612{day}T130000",
+            date(2026, 12, day),
+            datetime(2026, 12, day, 13, 0),
+        )
+
+    rosters = [
+        club(110, 14),
+        club(136, 14),
+        club(111, 13),
+        club(145, 12),
+        release_inputs.ReleaseInput("MLB_ROSTERS", "147/40Man", 147, "40Man", status="MISSING"),
+    ]
+    conn = FakeSnowflake()
+    built_candidate(conn, A, inputs=[i for i in default_inputs() if i.source != "MLB_ROSTERS"] + rosters)
+    transform.publish_release(conn, B)
+    r = _lineage(conn)[("GOLD.CURRENT_ROSTERS", "MLB_ROSTERS")]
+    assert (str(r["SOURCE_EFFECTIVE_DATE_MIN"]), str(r["SOURCE_EFFECTIVE_DATE"])) == ("2026-12-12", "2026-12-14")
+    assert (r["EXPECTED_INPUTS"], r["RECEIVED_INPUTS"], r["OUTSTANDING_INPUTS"]) == (5, 4, 1)
+    assert r["COMPLETION_STATUS"] == "PARTIAL"
+    assert r["SOURCE_BATCH_IDS"] == "20261212T130000,20261213T130000,20261214T130000"
+
+
+# ---------------------------------------------------------------- restoration (DATA-001)
+def test_a_past_release_is_restored_as_a_new_release_with_its_original_lineage():
+    """Data architecture review DATA-001: publish A, publish B, restore A."""
+    conn = FakeSnowflake()
+    built_candidate(conn, "20261212T060000", inputs=default_inputs("20261213T050000"))
+    transform.publish_release(conn, A)
+    built_candidate(conn, A, inputs=default_inputs("20261214T050000"))
+    conn.schemas["GOLD"].tables["RELEASE"] = A
+    transform.publish_release(conn, B)
+    assert conn.live_release() == B
+
+    recorded = conn.ops_inputs[A]
+    for r in recorded:  # BRONZE is append-only by batch, so A's inputs are still there
+        i = release_inputs._from_row(r)
+        if i.source == "LEGACY_DB":
+            conn.bronze_batches.add((i.batch_id,))
+        elif i.source == "VENDOR_REGISTER":
+            conn.bronze_batches.add((i.effective_date, i.batch_id))
+        elif i.source == "MLB_ROSTERS":
+            conn.bronze_batches.add((i.team_id, i.roster_type, i.effective_date, i.batch_id))
+    transform.require_published(conn, A)
+    inputs = release_inputs.for_restoration(conn.cursor(), A)
+    transform.begin_candidate(conn)
+    release_inputs.write_candidate(conn, inputs)
+    for t in TABLES:
+        conn.schemas["GOLD_STAGING"].tables[t] = "built"
+    transform.publish_release(conn, C, kind="RESTORE", restored_from=A)
+
+    assert conn.live_release() == C  # a new publication, not a reuse of A's id
+    assert conn.history[C]["restored_from"] == A and conn.history[C]["kind"] == "RESTORE"
+    assert conn.history[C]["batch"] == "20261213T050000"  # A's legacy batch
+    assert _lineage(conn)[("GOLD.TEAM_ROSTERS", "LEGACY_DB")]["SOURCE_BATCH_ID"] == "20261213T050000"
+
+
+def test_restoration_is_refused_when_an_input_is_no_longer_in_bronze():
+    conn = FakeSnowflake()
+    built_candidate(conn, "20261212T060000")
+    transform.publish_release(conn, A)
+    with pytest.raises(transform.ReleaseError, match="cannot be rebuilt exactly.*no longer in BRONZE"):
+        release_inputs.for_restoration(conn.cursor(), A)
+
+
+def test_a_release_that_was_never_published_cannot_be_restored():
+    conn = FakeSnowflake(fail_on="ALTER SCHEMA")
+    built_candidate(conn, A)
+    with pytest.raises(RuntimeError):
+        transform.publish_release(conn, B)
+    with pytest.raises(transform.ReleaseError, match="never published successfully"):
+        transform.require_published(conn, B)
 
 
 def test_table_sources_cover_exactly_the_gold_tables():

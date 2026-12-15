@@ -6,11 +6,17 @@
 |---|---|---|---|
 | Landing | `BRONZE.LANDING` stage | Extracted legacy files, vendor drops, API payloads | Files are immutable once loaded |
 | Bronze | `BRONZE` | Source records exactly as received, every column as text, plus `_BATCH_ID`, `_SOURCE_FILE`, `_SOURCE_ROW`, `_LOADED_AT` | Append-only by batch; a re-run replaces only its own batch |
-| Silver | `SILVER` | Typed, deduplicated, conformed records; player identifier cross-reference; exceptions for stewards | Built only from a batch that passed reconciliation |
-| Gold | `GOLD_STAGING` (candidate), `GOLD` (published) | Consumer-ready tables for reports, models, and applications, plus `RELEASE` and `DATA_FRESHNESS` | Published as one release by schema swap, only when no ERROR data quality check failed |
+| Silver | `SILVER` | Typed, conformed records, one valid row per natural key; player identifier cross-reference; quarantined records (`RECORD_EXCEPTIONS`) and identifier exceptions for stewards | Built only from a batch that passed reconciliation; unknown values stay NULL |
+| Gold | `GOLD_STAGING` (candidate), `GOLD` (published) | Consumer-ready tables for reports, models, and applications, plus `RELEASE`, `RELEASE_INPUTS` and `DATA_FRESHNESS` | Published as one release by schema swap, only when no ERROR data quality check failed |
 | Operations | `OPS` | Pipeline and step runs, reconciliation, parity, data quality, feed arrivals, schema history | Written by every run; read by the data health page |
 
-Keeping every bronze column as text means a malformed source value can never fail a load.  Silver applies types with `TRY_CAST`, and a data quality check counts any value that failed to parse, so the problem is reported with its batch and source row instead of stopping ingestion.
+Keeping every bronze column as text means a malformed source value can never fail a load.  Silver applies types with `TRY_CAST`, and a generated data quality check per legacy table counts any numeric value that failed to convert, so the problem is reported with its batch instead of becoming a silent NULL.
+
+### Record policy and unknown values
+
+Before the silver SQL runs, a staging step generated from the catalog (`bbdp/record_policy.py`) applies an explicit policy to each legacy table ([decision 0013](decisions/0013-record-policy-and-unknown-values.md)).  Exact repeats of a record collapse to one row and are counted.  A natural key delivered with different values is quarantined in `SILVER.RECORD_EXCEPTIONS`, with every version's source row, and left out of silver; it blocks the release rather than being resolved by picking one.  A record with a missing or non-numeric key part is quarantined the same way.  Corrections arriving in a later batch need no special handling: bronze is append-only by batch, so every delivered version remains queryable.
+
+A statistic the source did not record is NULL in silver, not zero.  Where a statistic's definition needs a default, gold applies it per metric and says so in the SQL: plate appearances and on-base percentage count unrecorded hit by pitch, sacrifice flies and sacrifice hits as zero, as the legacy reports do; every other statistic stays NULL when unknown.
 
 ## Legacy migration flow
 
@@ -61,13 +67,23 @@ Gold is published as one release, never table by table ([decision 0003](decision
 
 1. A build starts by dropping `GOLD_STAGING.RELEASE`, which marks the schema as an incomplete candidate.
 2. Every gold table is rebuilt in `GOLD_STAGING`; every data quality check and the legacy report parity checks run against it.
-3. If every gate passed, the publish step settles any earlier publication whose outcome was never recorded, confirms that every gold table is present, drops any table the SQL no longer builds, writes `DATA_FRESHNESS` and finally `RELEASE` (the release id is the batch id), records the release as `PREPARED` in `OPS.RELEASE_HISTORY`, and grants read access to the candidate.
+3. If every gate passed, the publish step settles any earlier publication whose outcome was never recorded, confirms that every gold table is present, drops any table the SQL no longer builds, writes `DATA_FRESHNESS` and finally `RELEASE`, records the release as `PREPARED` in `OPS.RELEASE_HISTORY` and its inputs in `OPS.RELEASE_INPUTS`, and grants read access to the candidate.
 4. `ALTER SCHEMA GOLD_STAGING SWAP WITH GOLD` exchanges the two schemas in one metadata operation.  The step then reads `GOLD.RELEASE` to establish which release is live (also when the swap reported an error), revokes read access on `GOLD_STAGING` and verifies the revocation, and records the outcome: `PUBLISHED`, with the previous release `SUPERSEDED`, or `FAILED`.
 5. The replaced release stays in `GOLD_STAGING` until the next build starts, so `rollback-gold` can swap it back.  Rollback is allowed only to the release the history records as live immediately before the current one; it is refused for a release whose publication failed, for one already rolled back, and once a newer build has begun.
 
-The daily roster refresh publishes the same way: it clones the live release into `GOLD_STAGING` (zero-copy, including `DATA_FRESHNESS`), rebuilds the roster data, runs the roster checks, and swaps.  The roster SQL resolves players and franchises through the candidate's own `DIM_PLAYER` and `FRANCHISES`, never through `SILVER`, which may already hold a newer build that failed its gates; rosters therefore always reference players in the release they are published with.
+### Identifiers and inputs
 
-`DATA_FRESHNESS` describes lineage rather than one timestamp per table.  It has one row per table and source (legacy database, vendor identifier register, MLB Stats API rosters), with the source batch, the date the source data describes, when it was extracted, when the table was built from it, and the release that published it; the publication time comes from `OPS.RELEASE_HISTORY`.  A table republished by a roster release without being rebuilt keeps its source batch and dates, so an analyst can tell a refresh from a republication.  Both DAGs use the single-slot `gold_release` Airflow pool, so two releases are never built at the same time.
+Four identifiers are kept apart ([decision 0012](decisions/0012-release-inputs-and-identifiers.md)).  `SOURCE_BATCH_ID` names a source extraction or delivery; a legacy batch id is the moment of extraction, never a past date.  `TRANSFORMATION_RUN_ID` names one execution of the build.  `RELEASE_ID` names one publication and is never reused.  `RESTORED_FROM_RELEASE_ID` links a restoration to the release whose inputs it rebuilt.
+
+Before the gold SQL runs, the build records its exact inputs in `GOLD_STAGING.RELEASE_INPUTS`: the legacy batch, the vendor register file, the roster snapshot of every expected club (or `MISSING`), and a fingerprint of the franchise mapping.  The SQL reads its inputs from there rather than choosing "the latest" itself, so the release holds exactly what its transformations used.  The table is published with the release and copied to `OPS.RELEASE_INPUTS`, which outlives the schema swaps.  `restore-release` rebuilds a past release from those recorded inputs (bronze keeps every batch) and publishes it as a new release with the original source lineage; it is refused if any input is no longer in bronze exactly.  Expected roster coverage is configuration (`ROSTER_EXPECTED_TEAM_IDS`, `ROSTER_EXPECTED_TYPES`), so a partial or historical load can state what it expects, and the roster checks block a release with a missing club, an empty roster or duplicate memberships.
+
+### Roster releases
+
+The daily roster refresh publishes the same way: it clones the live release into `GOLD_STAGING` (zero-copy, including `DATA_FRESHNESS` and `RELEASE_INPUTS`), replaces the roster inputs with the newest snapshot of each club, rebuilds the roster data, runs the roster checks, and swaps.  The roster SQL resolves players and franchises through the candidate's own `DIM_PLAYER` and `FRANCHISES`, never through `SILVER`, which may already hold a newer build that failed its gates; rosters therefore always reference players in the release they are published with.
+
+### Lineage
+
+`DATA_FRESHNESS` describes lineage rather than one timestamp per table.  It has one row per table and source, marked `DIRECT` when the table's own SQL reads the source and `UPSTREAM` when the source arrives through another gold table of the same release, which `VIA` names (current rosters depend on player identity, franchises and team seasons; career totals on season totals).  The dependencies are a small catalog in `bbdp/transform.py`, checked against the SQL by a test.  Each row carries the contributing batches, the oldest and newest dates the inputs describe, when they were extracted, the expected, received and outstanding input counts with a completion status (30 club rosters from three different dates is visible as such, not as one date), when the table was built, and the release that published it; the publication time comes from `OPS.RELEASE_HISTORY`.  A table republished by a roster release without being rebuilt keeps its source batch and dates, so an analyst can tell a refresh from a republication.  Both DAGs use the single-slot `gold_release` Airflow pool, so two releases are never built at the same time.
 
 ## Legacy seed load
 

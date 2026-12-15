@@ -110,9 +110,11 @@ export interface Leaders { season: number; stat: string; label: string; rows: Le
 export interface OpsSummary {
   /** Lineage: one row per GOLD table and source.  A table republished without being rebuilt
    *  keeps its source batch and dates; releaseId and publishedAt say when it was republished. */
-  freshness: { tableName: string; source: string; sourceBatchId: string | null; sourceEffectiveDate: string | null;
-    sourceExtractedAt: string | null; transformedAt: string | null; rowCount: number; releaseId: string;
-    publishedAt: string | null }[];
+  freshness: { tableName: string; source: string; lineage?: 'DIRECT' | 'UPSTREAM'; via?: string | null;
+    sourceBatchId: string | null; sourceEffectiveDateMin?: string | null; sourceEffectiveDate: string | null;
+    sourceExtractedAt: string | null; expectedInputs?: number | null; receivedInputs?: number | null;
+    completionStatus?: 'COMPLETE' | 'PARTIAL' | null; transformedAt: string | null; rowCount: number;
+    releaseId: string; publishedAt: string | null }[];
   runs: { runId: string; pipeline: string; batchId: string | null; triggeredBy: string; startedAt: string;
     finishedAt: string | null; status: string; message: string | null }[];
   dataQuality: { checkName: string; layer: string; tableName: string; severity: 'ERROR' | 'WARN';

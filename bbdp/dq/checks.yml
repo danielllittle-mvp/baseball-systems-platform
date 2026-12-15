@@ -20,18 +20,6 @@ checks:
     description: Players should have a last name (a few 19th-century records do not).
     sql: SELECT COUNT(*) FROM SILVER.PEOPLE WHERE NAME_LAST IS NULL
 
-  - name: batting_valid_numeric_values
-    layer: SILVER
-    table: SILVER.BATTING
-    severity: ERROR
-    description: Batting season and counting stats parsed as numbers (TRY_CAST did not null them out).
-    sql: |
-      SELECT COUNT(*) FROM BRONZE.LAHMAN_BATTING
-      WHERE _BATCH_ID = '{{batch_id}}'
-        AND ((YEARID IS NOT NULL AND TRY_CAST(YEARID AS INTEGER) IS NULL)
-          OR (AB IS NOT NULL AND TRY_CAST(AB AS INTEGER) IS NULL)
-          OR (HR IS NOT NULL AND TRY_CAST(HR AS INTEGER) IS NULL))
-
   - name: batting_hits_not_above_at_bats
     layer: SILVER
     table: SILVER.BATTING
@@ -200,32 +188,47 @@ checks:
         SELECT SEASON, TEAM_ID, PLAYER_ID FROM {{gold}}.TEAM_SEASON_HR_LEADERS
         GROUP BY SEASON, TEAM_ID, PLAYER_ID HAVING COUNT(*) > 1)
 
-  - name: gold_hr_leaders_match_team_totals
+  - name: gold_hr_leaders_match_expected
     layer: GOLD
     table: GOLD.TEAM_SEASON_HR_LEADERS
     severity: ERROR
-    description: Leaderboard home runs equal the player's total for that team-season, all stints combined.
+    description: >-
+      The published leaderboards equal leaderboards computed independently from SILVER, in both
+      directions: no expected entry missing, no unexpected entry, and the same home run total
+      and rank for every player.  An empty or truncated leaderboard fails (DATA-003).
     sql: |
-      SELECT COUNT(*) FROM {{gold}}.TEAM_SEASON_HR_LEADERS l
-      JOIN (SELECT SEASON, TEAM_ID, PLAYER_ID, SUM(HR) AS HR FROM SILVER.BATTING
-            GROUP BY SEASON, TEAM_ID, PLAYER_ID) b
-        ON b.SEASON = l.SEASON AND b.TEAM_ID = l.TEAM_ID AND b.PLAYER_ID = l.PLAYER_ID
-      WHERE b.HR <> l.HOME_RUNS
+      WITH team_totals AS (
+        SELECT SEASON, TEAM_ID, PLAYER_ID, SUM(HR) AS HOME_RUNS
+        FROM SILVER.BATTING GROUP BY SEASON, TEAM_ID, PLAYER_ID
+      ),
+      expected AS (
+        SELECT t.SEASON, t.TEAM_ID, t.PLAYER_ID, t.HOME_RUNS,
+               DENSE_RANK() OVER (PARTITION BY t.SEASON, t.TEAM_ID ORDER BY t.HOME_RUNS DESC) AS HR_RANK
+        FROM team_totals t
+        JOIN SILVER.TEAM_SEASONS ts ON ts.SEASON = t.SEASON AND ts.TEAM_ID = t.TEAM_ID
+        WHERE t.HOME_RUNS > 0
+        QUALIFY HR_RANK <= 3
+      )
+      SELECT COUNT(*) FROM expected e
+      FULL OUTER JOIN {{gold}}.TEAM_SEASON_HR_LEADERS a
+        ON a.SEASON = e.SEASON AND a.TEAM_ID = e.TEAM_ID AND a.PLAYER_ID = e.PLAYER_ID
+      WHERE e.PLAYER_ID IS NULL OR a.PLAYER_ID IS NULL
+         OR a.HOME_RUNS <> e.HOME_RUNS OR a.HR_RANK <> e.HR_RANK
 
-  - name: gold_hr_leaders_rank_by_total
+  - name: gold_core_tables_not_empty
     layer: GOLD
-    table: GOLD.TEAM_SEASON_HR_LEADERS
+    table: GOLD.*
     severity: ERROR
-    description: No player outside a leaderboard hit more home runs for that team-season than its last entry.
+    description: >-
+      Every core gold table has rows.  Integrity checks pass trivially on an empty table, so
+      completeness is checked on its own.
     sql: |
-      SELECT COUNT(*) FROM (
-        SELECT b.SEASON, b.TEAM_ID, b.PLAYER_ID, SUM(b.HR) AS HR FROM SILVER.BATTING b
-        GROUP BY b.SEASON, b.TEAM_ID, b.PLAYER_ID) t
-      JOIN (SELECT SEASON, TEAM_ID, MIN(HOME_RUNS) AS CUTOFF FROM {{gold}}.TEAM_SEASON_HR_LEADERS
-            GROUP BY SEASON, TEAM_ID) c ON c.SEASON = t.SEASON AND c.TEAM_ID = t.TEAM_ID
-      LEFT JOIN {{gold}}.TEAM_SEASON_HR_LEADERS l
-        ON l.SEASON = t.SEASON AND l.TEAM_ID = t.TEAM_ID AND l.PLAYER_ID = t.PLAYER_ID
-      WHERE l.PLAYER_ID IS NULL AND t.HR > c.CUTOFF
+      SELECT (SELECT IFF(COUNT(*) = 0, 1, 0) FROM {{gold}}.TEAM_SEASON_SUMMARY)
+           + (SELECT IFF(COUNT(*) = 0, 1, 0) FROM {{gold}}.PLAYER_SEASON_BATTING)
+           + (SELECT IFF(COUNT(*) = 0, 1, 0) FROM {{gold}}.PLAYER_SEASON_PITCHING)
+           + (SELECT IFF(COUNT(*) = 0, 1, 0) FROM {{gold}}.TEAM_ROSTERS)
+           + (SELECT IFF(COUNT(*) = 0, 1, 0) FROM {{gold}}.DIM_PLAYER)
+           + (SELECT IFF(COUNT(*) = 0, 1, 0) FROM {{gold}}.TEAM_SEASON_HR_LEADERS)
 
   - name: gold_player_season_hr_equals_stint_sum
     layer: GOLD
@@ -307,3 +310,145 @@ checks:
     releases: [FULL, ROSTERS]
     description: Every current roster belongs to a known franchise.
     sql: SELECT COUNT(*) FROM {{gold}}.CURRENT_ROSTERS WHERE FRANCHISE_ID IS NULL
+
+  # ---------- GOLD: roster completeness (DATA-002) ----------
+  # Expected coverage is configuration (ROSTER_EXPECTED_TEAM_IDS, ROSTER_EXPECTED_TYPES),
+  # recorded per release in RELEASE_INPUTS, so a partial or historical load states what it expects.
+
+  - name: gold_current_rosters_not_empty
+    layer: GOLD
+    table: GOLD.CURRENT_ROSTERS
+    severity: ERROR
+    releases: [FULL, ROSTERS]
+    description: >-
+      The current roster snapshot has rows whenever the release expects any club
+      (ROSTER_EXPECTED_TEAM_IDS=none declares a release without current rosters).
+    sql: |
+      SELECT IFF((SELECT COUNT(*) FROM {{gold}}.CURRENT_ROSTERS) = 0
+                 AND EXISTS (SELECT 1 FROM {{gold}}.RELEASE_INPUTS WHERE SOURCE = 'MLB_ROSTERS' AND EXPECTED), 1, 0)
+
+  - name: gold_rosters_every_expected_club_supplied
+    layer: GOLD
+    table: GOLD.CURRENT_ROSTERS
+    severity: ERROR
+    releases: [FULL, ROSTERS]
+    description: >-
+      Every expected club and roster type has a snapshot in the release's inputs, and every
+      snapshot used produced roster rows (a club with an empty payload counts as missing).
+    sql: |
+      SELECT COUNT(*) FROM {{gold}}.RELEASE_INPUTS i
+      LEFT JOIN (SELECT MLB_TEAM_ID, ROSTER_TYPE, COUNT(*) AS N FROM {{gold}}.CURRENT_ROSTERS
+                 GROUP BY MLB_TEAM_ID, ROSTER_TYPE) c
+        ON c.MLB_TEAM_ID = i.TEAM_ID AND c.ROSTER_TYPE = i.ROSTER_TYPE
+      WHERE i.SOURCE = 'MLB_ROSTERS' AND i.EXPECTED AND (i.STATUS <> 'RECEIVED' OR c.N IS NULL)
+
+  - name: gold_rosters_no_duplicate_membership
+    layer: GOLD
+    table: GOLD.CURRENT_ROSTERS
+    severity: ERROR
+    releases: [FULL, ROSTERS]
+    description: >-
+      A player appears once in a club's roster, and on only one club's roster of a type for the
+      same roster date.
+    sql: |
+      SELECT
+        (SELECT COUNT(*) FROM (SELECT MLB_TEAM_ID, ROSTER_TYPE, MLBAM_ID FROM {{gold}}.CURRENT_ROSTERS
+                               GROUP BY 1, 2, 3 HAVING COUNT(*) > 1))
+      + (SELECT COUNT(*) FROM (SELECT ROSTER_TYPE, ROSTER_DATE, MLBAM_ID FROM {{gold}}.CURRENT_ROSTERS
+                               GROUP BY 1, 2, 3 HAVING COUNT(DISTINCT MLB_TEAM_ID) > 1))
+
+  - name: gold_rosters_membership_across_dates
+    layer: GOLD
+    table: GOLD.CURRENT_ROSTERS
+    severity: WARN
+    releases: [FULL, ROSTERS]
+    description: >-
+      A player on two clubs' rosters taken on different dates (usually a transaction between the
+      two snapshots; refresh the older club).
+    sql: |
+      SELECT COUNT(*) FROM (SELECT ROSTER_TYPE, MLBAM_ID FROM {{gold}}.CURRENT_ROSTERS
+                            GROUP BY 1, 2 HAVING COUNT(DISTINCT MLB_TEAM_ID) > 1)
+
+  - name: gold_rosters_volume_change
+    layer: GOLD
+    table: GOLD.CURRENT_ROSTERS
+    severity: WARN
+    releases: [FULL, ROSTERS]
+    description: Roster rows changed by more than 10 percent from the live release.
+    sql: |
+      SELECT IFF(p.N > 0 AND ABS(c.N - p.N) > 0.10 * p.N, 1, 0)
+      FROM (SELECT COUNT(*) AS N FROM {{gold}}.CURRENT_ROSTERS) c
+      LEFT JOIN (SELECT ROW_COUNT AS N FROM INFORMATION_SCHEMA.TABLES   -- absent before the first release
+                 WHERE TABLE_SCHEMA = 'GOLD' AND TABLE_NAME = 'CURRENT_ROSTERS') p ON TRUE
+
+  - name: gold_rosters_mixed_dates
+    layer: GOLD
+    table: GOLD.RELEASE_INPUTS
+    severity: WARN
+    releases: [FULL, ROSTERS]
+    description: Club snapshots used by the release are more than one day apart.
+    sql: |
+      SELECT IFF(DATEDIFF('day', MIN(SOURCE_EFFECTIVE_DATE), MAX(SOURCE_EFFECTIVE_DATE)) > 1, 1, 0)
+      FROM {{gold}}.RELEASE_INPUTS WHERE SOURCE = 'MLB_ROSTERS' AND STATUS = 'RECEIVED'
+
+  - name: gold_rosters_stale
+    layer: GOLD
+    table: GOLD.RELEASE_INPUTS
+    severity: WARN
+    releases: [FULL, ROSTERS]
+    description: >-
+      The newest club snapshot is more than two days old (expected when restoring a past
+      release; otherwise the roster feed has stopped).
+    sql: |
+      SELECT IFF(DATEDIFF('day', MAX(SOURCE_EFFECTIVE_DATE), CURRENT_DATE()) > 2, 1, 0)
+      FROM {{gold}}.RELEASE_INPUTS WHERE SOURCE = 'MLB_ROSTERS' AND STATUS = 'RECEIVED'
+
+  - name: gold_rosters_unresolved_players
+    layer: GOLD
+    table: GOLD.CURRENT_ROSTERS
+    severity: WARN
+    releases: [FULL, ROSTERS]
+    description: More than 10 percent of roster players have no legacy player record (new call-ups explain a few).
+    sql: |
+      SELECT IFF(COUNT(*) > 0 AND SUM(IFF(HAS_LEGACY_RECORD, 0, 1)) > 0.10 * COUNT(*), 1, 0)
+      FROM {{gold}}.CURRENT_ROSTERS
+
+  # ---------- SILVER: record policy (DATA-008; bbdp/record_policy.py) ----------
+  - name: silver_conflicting_records
+    layer: SILVER
+    table: SILVER.RECORD_EXCEPTIONS
+    severity: ERROR
+    description: >-
+      No natural key was delivered twice with different values.  Conflicting versions are
+      quarantined in SILVER.RECORD_EXCEPTIONS and left out of silver, never resolved by picking one.
+    sql: SELECT COUNT(*) FROM SILVER.RECORD_EXCEPTIONS WHERE REASON = 'CONFLICTING_VALUES'
+
+  - name: silver_invalid_natural_keys
+    layer: SILVER
+    table: SILVER.RECORD_EXCEPTIONS
+    severity: ERROR
+    description: No record has a missing or non-numeric natural key part (quarantined in SILVER.RECORD_EXCEPTIONS).
+    sql: SELECT COUNT(*) FROM SILVER.RECORD_EXCEPTIONS WHERE REASON = 'INVALID_KEY'
+
+  - name: silver_exact_duplicate_volume
+    layer: SILVER
+    table: SILVER.RECORD_EXCEPTIONS
+    severity: WARN
+    threshold: 100
+    description: >-
+      Exact repeats are collapsed to one row and counted; more than 100 repeated keys in one
+      batch suggests a duplicated extract.
+    sql: SELECT COUNT(*) FROM SILVER.RECORD_EXCEPTIONS WHERE REASON = 'EXACT_DUPLICATE'
+
+  - name: vendor_register_conflicting_records
+    layer: SILVER
+    table: SILVER.REGISTER
+    severity: ERROR
+    description: The vendor file used delivers each person once, or repeats them with identical values.
+    sql: |
+      SELECT COUNT(*) FROM (
+        SELECT KEY_PERSON FROM BRONZE.CHADWICK_PEOPLE
+        WHERE _FEED_DATE = '{{vendor_feed_date}}' AND _BATCH_ID = '{{vendor_batch_id}}'
+        GROUP BY KEY_PERSON
+        HAVING COUNT(DISTINCT HASH(KEY_UUID, KEY_MLBAM, KEY_RETRO, KEY_BBREF, KEY_FANGRAPHS,
+                                   NAME_FIRST, NAME_LAST, BIRTH_YEAR)) > 1)

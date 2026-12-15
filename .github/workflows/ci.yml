@@ -149,3 +149,4 @@ jobs:
             python -m bbdp.pipelines --help >/dev/null
             python -c "from airflow.models import DagBag; b = DagBag(include_examples=False); assert not b.import_errors; print(sorted(b.dag_ids))"
             ! ls /opt/airflow/project/.env /opt/airflow/project/tests 2>/dev/null
+          '

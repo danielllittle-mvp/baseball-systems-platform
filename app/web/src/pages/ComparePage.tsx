@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { ExportCsvButton } from '../components/ExportCsvButton';
 import { PlayerPicker } from '../components/PlayerPicker';
 import { Card, ErrorState, Loading, Select } from '../components/ui';
 import { api } from '../lib/api';
+import { csvFilename } from '../lib/csv';
 import {
-  BATTING_LINES, PITCHING_LINES, commonSeasons, defaultView, favorable, seasonAge,
+  BATTING_LINES, PITCHING_LINES, commonSeasons, comparisonCsv, defaultView, favorable, seasonAge,
   type ComparedPlayer, type StatLine, type View,
 } from '../lib/compare';
 import { useAsync } from '../lib/hooks';
@@ -136,6 +138,8 @@ function Comparison({ a, b, view: requestedView, season: requestedSeason, onView
               {requestedSeason} is not a {view} season for both players.  Showing {season}, their most recent in common.
             </p>
           )}
+          <ExportCsvButton filename={csvFilename('player_comparison', season, view)}
+            table={() => comparisonCsv(a, b, season, view)} />
           {view === 'batting'
             ? <StatTable a={a} b={b} season={season} view={view} lines={BATTING_LINES} rows={(p) => p.batting} />
             : <StatTable a={a} b={b} season={season} view={view} lines={PITCHING_LINES} rows={(p) => p.pitching} />}

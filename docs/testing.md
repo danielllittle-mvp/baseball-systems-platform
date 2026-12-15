@@ -38,6 +38,7 @@
 | BSP-103: enhanced leaderboards | Expanded and compact columns for hitters and pitchers; the ranking statistic marked; league ranks with shared ties that do not change when a column is sorted; qualification kept; rank and player columns fixed while scrolling | `app/web/src/__tests__/LeadersPage.test.tsx` |
 | BSP-104: watchlist | Add and remove without duplicates; kept between sessions; identifiers only, per user; damaged storage ignored; refused storage tolerated; browser-local notice; profile links and latest OPS or ERA in one GraphQL request without scouting; two players compared; removal and confirmed clearing | `app/web/src/__tests__/watchlist.test.tsx` |
 | BSP-105: age and derived statistics | Age on June 30 (birthday on and after the date); unknown birth date stated, not guessed; ISO, BB%, K%, HR%, BB/9 and K/BB at the application rounding; zero denominators and unrecorded inputs shown as a dash, never zero; header age, Age column and definitions on the player page | `app/web/src/__tests__/derived.test.tsx` |
+| BSP-106: CSV export | Quoting of commas, quotation marks and line breaks; formula injection neutralized while numbers stay numeric; CRLF line ends and byte order mark; scouting columns refused and roster FV left out; displayed values as numbers and dashes as empty fields; identifiers in the file; rows in displayed sort order; leaderboard file follows the filters and is marked top N; comparison and watchlist files | `app/web/src/__tests__/csv.test.tsx` |
 
 ## Regression tests for the design review findings
 

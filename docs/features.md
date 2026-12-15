@@ -51,3 +51,25 @@ The player page shows how old a player was in the selected season and adds the c
 * **Definitions and rounding.**  Every rate column, existing and new, has its definition as a tooltip on the column heading.  Rounding follows the rest of the application: rates such as ISO to three decimals (.164), percentages to one decimal (9.5%), per-nine rates to one decimal, and K/BB to two decimals.
 
 Frontend only: the season payload already carries the counting statistics.  Code: `app/web/src/lib/derived.ts` and the season tables in `app/web/src/pages/PlayerPage.tsx`.  Tests: `app/web/src/__tests__/derived.test.tsx`.
+
+## BSP-106: CSV export
+
+Analysts can take the statistics they are reviewing into Excel or another analytical tool.  An **Export CSV** button appears on:
+
+| Page | File name (example) | Rows |
+|---|---|---|
+| Leaderboards | `batting_leaders_2025_ops_top25.csv` | The players shown, with their league rank |
+| Player season statistics | `player_<playerId>_batting.csv`, `..._pitching.csv` | One row per season |
+| Team roster for a season | `team_<teamId>_2025_batting.csv`, `..._pitching.csv` | One row per player |
+| Franchise season log | `franchise_<franchiseId>_seasons.csv` | One row per season |
+| Player comparison | `player_comparison_2025_batting.csv` | One row per player, for the season and view shown |
+| Watchlist | `player_watchlist.csv` | One row per player, in list order |
+
+* **The view on screen.**  A file holds the rows the page is showing, in the order shown (after any column sort), for the filters chosen: season, statistic, qualification, batting or pitching.  Column headings are those on the page, with symbols removed (the leaderboard's "#" becomes "League rank" and "OPS ★" becomes "OPS").
+* **Identifiers.**  Every file that lists players carries a Player ID column, and the franchise log a Team ID column, so rows can be joined to other data.  These columns are in the file only.
+* **Values.**  Numbers are written as numbers, as displayed: .274 as 0.274, 9.5% as 9.5 (the heading keeps the %), innings in baseball notation (194.2) with an Outs column beside them, and W–L as separate W and L columns.  A statistic that was not recorded is an empty field, never zero.
+* **Safe files.**  Files follow RFC 4180: fields holding commas, quotation marks or line breaks are quoted, with quotation marks doubled.  Text that begins with =, +, -, @, a tab or a carriage return is prefixed with a single quotation mark so a spreadsheet does not run it as a formula.  Files are UTF-8 with a byte order mark so Excel reads accented names correctly.
+* **Top-ranked players only.**  A leaderboard file holds only the top players shown, not every qualified player.  The page says so beside the button, and the file name ends in `_top25` (or however many are shown).
+* **No scouting information.**  Restricted scouting data is not exported.  The roster's FV column, shown to users with the scouting role, is left out of the file, and the export refuses any column whose heading names scouting or future value.
+
+Frontend only: files are built in the browser from data already on the page.  Code: `app/web/src/lib/csv.ts`, `app/web/src/components/ExportCsvButton.tsx`, the `exportCsv` option of `DataTable`, `comparisonCsv` in `app/web/src/lib/compare.ts` and `watchlistCsv` in `app/web/src/pages/WatchlistPage.tsx`.  Tests: `app/web/src/__tests__/csv.test.tsx`.

@@ -1,4 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { displayedValue, type CsvCell, type CsvTable } from '../lib/csv';
+import { ExportCsvButton } from './ExportCsvButton';
 
 export interface Column<T> {
   key: string;
@@ -13,6 +15,32 @@ export interface Column<T> {
   stickyLeft?: string;
   /** Fixed column width (CSS), for example so the next sticky column's offset is exact. */
   width?: string;
+  /** CSV export (BSP-106): heading in the file, when it differs from the on-screen heading. */
+  csvHeader?: string;
+  /**
+   * CSV export value.  By default a cell exports what it displays (".274" as 0.274, "9.5%" as 9.5);
+   * a cell that renders markup, such as a link, exports `value`.  `false` leaves the column out.
+   */
+  csv?: ((row: T) => CsvCell) | false;
+  /** Exported only, never shown: for example the player id beside the player's name. */
+  exportOnly?: boolean;
+}
+
+export interface TableExport {
+  filename: string;
+  /** What the file holds, shown beside the button (for example, that it is the top 25 only). */
+  note?: string;
+}
+
+/** The exported view: the given rows, in the given order, with the columns that export. */
+export function tableCsv<T>(rows: T[], columns: Column<T>[]): CsvTable {
+  const cols = columns.filter((c) => c.csv !== false);
+  const cell = (c: Column<T>, row: T): CsvCell => {
+    if (typeof c.csv === 'function') return c.csv(row);
+    const shown = c.render ? c.render(row) : c.value(row);
+    return typeof shown === 'string' || typeof shown === 'number' ? displayedValue(shown) : displayedValue(c.value(row) ?? null);
+  };
+  return { headers: cols.map((c) => c.csvHeader ?? c.header), rows: rows.map((r) => cols.map((c) => cell(c, r))) };
 }
 
 const cellClass = <T,>(c: Column<T>, base: string) =>
@@ -27,14 +55,17 @@ interface Props<T> {
   highlight?: (row: T) => boolean;
   emptyText?: string;
   dense?: boolean;
+  /** Adds an "Export CSV" button that exports the rows in their displayed order. */
+  exportCsv?: TableExport;
 }
 
 /** Sortable table for stat grids: click a header to sort; nulls always sort last. */
-export function DataTable<T>({ rows, columns, rowKey, initialSort, highlight, emptyText = 'No rows', dense }: Props<T>) {
+export function DataTable<T>({ rows, columns: allColumns, rowKey, initialSort, highlight, emptyText = 'No rows', dense, exportCsv }: Props<T>) {
   const [sort, setSort] = useState(initialSort);
+  const columns = allColumns.filter((c) => !c.exportOnly);
   const sorted = useMemo(() => {
     if (!sort) return rows;
-    const col = columns.find((c) => c.key === sort.key);
+    const col = allColumns.find((c) => c.key === sort.key);
     if (!col) return rows;
     const dir = sort.dir === 'asc' ? 1 : -1;
     return [...rows].sort((a, b) => {
@@ -44,12 +75,18 @@ export function DataTable<T>({ rows, columns, rowKey, initialSort, highlight, em
       if (vb === null || vb === undefined) return -1;
       return (va < vb ? -1 : va > vb ? 1 : 0) * dir;
     });
-  }, [rows, columns, sort]);
+  }, [rows, allColumns, sort]);
 
   if (rows.length === 0) return <p className="py-6 text-center text-sm text-slate-500">{emptyText}</p>;
 
   const pad = dense ? 'px-2 py-1' : 'px-3 py-2';
   return (
+    <div>
+      {exportCsv && (
+        <div className="mb-2">
+          <ExportCsvButton filename={exportCsv.filename} note={exportCsv.note} table={() => tableCsv(sorted, allColumns)} />
+        </div>
+      )}
     <div className="overflow-x-auto">
       <table className="min-w-full text-sm">
         <thead>
@@ -95,6 +132,7 @@ export function DataTable<T>({ rows, columns, rowKey, initialSort, highlight, em
           ))}
         </tbody>
       </table>
+    </div>
     </div>
   );
 }

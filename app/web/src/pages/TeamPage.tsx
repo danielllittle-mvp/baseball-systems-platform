@@ -4,6 +4,7 @@ import { Badge, Card, ErrorState, Loading, Select, Stat } from '../components/ui
 import { api, type RosterPlayer } from '../lib/api';
 import { fixed, innings, int, rate, record, signed } from '../lib/format';
 import { useAsync } from '../lib/hooks';
+import { csvFilename } from '../lib/csv';
 
 export function TeamPage() {
   const { teamId = '', season = '' } = useParams();
@@ -23,7 +24,8 @@ export function TeamPage() {
   // Future value appears only when the API included it (users with the scouting role).
   const showFv = players.some((p) => 'futureValue' in p);
   const fvColumn: Column<RosterPlayer>[] = showFv
-    ? [{ key: 'fv', header: 'FV*', value: (p) => p.futureValue ?? null, align: 'right', title: 'Future value, synthetic scouting data' }]
+    // Scouting is restricted: it is shown to permitted users but never exported (BSP-106).
+    ? [{ key: 'fv', header: 'FV*', value: (p) => p.futureValue ?? null, align: 'right', title: 'Future value, synthetic scouting data', csv: false }]
     : [];
 
   return (
@@ -66,8 +68,10 @@ export function TeamPage() {
       )}
 
       <Card title={`Position players (${hitters.length})`}>
-        <DataTable<RosterPlayer> dense rows={hitters} rowKey={(p) => p.playerId} initialSort={{ key: 'g', dir: 'desc' }}
+        <DataTable<RosterPlayer> dense rows={hitters} rowKey={(p) => p.playerId}
+          exportCsv={{ filename: csvFilename('team', team.teamId, team.season, 'batting') }} initialSort={{ key: 'g', dir: 'desc' }}
           columns={[
+            { key: 'id', header: 'Player ID', value: (p) => p.playerId, exportOnly: true },
             { key: 'name', header: 'Player', value: (p) => p.playerName,
               render: (p) => <Link className="text-field hover:underline" to={`/players/${p.playerId}`}>{p.playerName}</Link> },
             { key: 'pos', header: 'Pos', value: (p) => p.primaryPosition },
@@ -83,14 +87,17 @@ export function TeamPage() {
       </Card>
 
       <Card title={`Pitchers (${pitchers.length})`}>
-        <DataTable<RosterPlayer> dense rows={pitchers} rowKey={(p) => p.playerId} initialSort={{ key: 'ip', dir: 'desc' }}
+        <DataTable<RosterPlayer> dense rows={pitchers} rowKey={(p) => p.playerId}
+          exportCsv={{ filename: csvFilename('team', team.teamId, team.season, 'pitching') }} initialSort={{ key: 'ip', dir: 'desc' }}
           columns={[
+            { key: 'id', header: 'Player ID', value: (p) => p.playerId, exportOnly: true },
             { key: 'name', header: 'Player', value: (p) => p.playerName,
               render: (p) => <Link className="text-field hover:underline" to={`/players/${p.playerId}`}>{p.playerName}</Link> },
             { key: 't', header: 'T', value: (p) => p.throws },
             { key: 'g', header: 'G', value: (p) => p.games, align: 'right' },
             { key: 'gs', header: 'GS', value: (p) => p.gamesStarted, align: 'right' },
             { key: 'ip', header: 'IP', value: (p) => p.ipOuts, render: (p) => innings(p.ipOuts), align: 'right' },
+            { key: 'outs', header: 'Outs', value: (p) => p.ipOuts, exportOnly: true },
             { key: 'era', header: 'ERA', value: (p) => p.era, render: (p) => fixed(p.era), align: 'right' },
             { key: 'so', header: 'SO', value: (p) => p.pitchingStrikeouts, align: 'right' },
             { key: 'sv', header: 'SV', value: (p) => p.saves, align: 'right' },

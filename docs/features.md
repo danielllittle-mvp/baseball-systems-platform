@@ -14,3 +14,16 @@ A **Performance changes** card near the top of every player profile compares the
 * **Missing history.**  A statistic the source did not record (common before the modern era) shows a dash and "not recorded"; no change is computed against it, and nothing is treated as zero.  A season below 100 PA or 20 innings is flagged as a small sample.
 
 The calculation is in `app/web/src/lib/changes.ts` and uses only the season data the profile already loads; no API or database change was needed.  Tests: `app/web/src/__tests__/changes.test.tsx` (the brief's illustrative 2024 to 2025 figures, lower-is-better metrics, workload, missing values, rounding, skipped seasons, small samples, and the rendered card's arrows and words).
+
+## BSP-103: Enhanced statistical leaderboards
+
+The leaderboards show every statistic the leaderboard query already returned, instead of the ranking statistic alone.
+
+* **Expanded view** (the default): hitters with PA, AVG, OBP, SLG, OPS, H, HR, RBI and SB; pitchers with IP, W, ERA, WHIP, K/9, SO and SV.  **Compact view** keeps the original rank, player, team, workload and ranking statistic.  The choice is kept in the URL (`view=compact`), so a view can be shared.
+* **Ranking statistic highlighted.**  The "Rank by" statistic's column is shaded, set in bold and marked with a star; its tooltip says it is the ranking statistic.
+* **League rank versus sorting.**  The `#` column is the league rank by the chosen statistic, computed from the API's league-wide order, with ties sharing a rank (1, 2, 2, 4).  Sorting any column reorders the players shown, and each keeps their league rank; only choosing another statistic reranks the league.  A note under the table says so, and names the qualification and how many leaders are shown.
+* **Qualification filters** are unchanged: rate statistics require the minimum PA or IP selected; counting statistics rank all players.
+* **Small screens.**  The table scrolls horizontally, with the rank and player columns fixed in view.
+* Innings are shown in baseball notation (194.2 is 194 innings and 2 outs).
+
+Frontend only (`app/web/src/pages/LeadersPage.tsx`, `app/web/src/lib/leaders.ts`, and column emphasis and sticky columns in `DataTable`); no API or database change.  Tests: `app/web/src/__tests__/LeadersPage.test.tsx`.

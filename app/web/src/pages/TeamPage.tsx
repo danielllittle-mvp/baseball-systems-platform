@@ -20,9 +20,11 @@ export function TeamPage() {
   if (!roster.data) return <Loading />;
   const { team, players, hrLeaders } = roster.data;
   // Tables follow participation, not position (SR-001): a two-way player, or a position player
-  // who pitched, appears in both.  A player who did not pitch is always in the position-player
-  // table, so pinch-runners and defensive replacements without a plate appearance are kept.
-  const hitters = players.filter((p) => (p.battingGames ?? 0) > 0 || (p.pitchingGames ?? 0) === 0);
+  // who pitched, appears in both.  A player who pitched is in the batting table only if he
+  // batted (at least one at-bat): relievers are often credited with a game batted without ever
+  // coming to the plate.  A player who did not pitch is always in the batting table, so
+  // pinch-runners and defensive replacements without an at-bat are kept.
+  const hitters = players.filter((p) => (p.atBats ?? 0) > 0 || (p.pitchingGames ?? 0) === 0);
   const pitchers = players.filter((p) => (p.pitchingGames ?? 0) > 0);
   // Future value appears only when the API included it (users with the scouting role).
   const showFv = players.some((p) => 'futureValue' in p);

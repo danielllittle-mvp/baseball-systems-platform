@@ -19,9 +19,9 @@ function instrumentedSource() {
       if (/FROM GOLD\.DIM_PLAYER WHERE PLAYER_ID IN/.test(sql)) {
         rows = ids.filter((id) => id !== 'gone01').map((id) => ({ playerId: id, playerName: `Player ${id}`, primaryPosition: 'SS' }));
       } else if (/FROM GOLD\.PLAYER_SEASON_BATTING WHERE PLAYER_ID IN/.test(sql)) {
-        rows = ids.flatMap((id) => [2024, 2025].map((season) => ({ playerId: id, season, plateAppearances: 600, ops: 0.8 })));
+        rows = ids.flatMap((id) => [2024, 2025].map((season) => ({ playerId: id, season, teams: 'XYZ', plateAppearances: 600, ops: 0.8 })));
       } else if (/FROM GOLD\.PLAYER_SEASON_PITCHING WHERE PLAYER_ID IN/.test(sql)) {
-        rows = ids.filter((id) => id.endsWith('1')).map((id) => ({ playerId: id, season: 2025, ipOuts: 30, era: 3.0 }));
+        rows = ids.filter((id) => id.endsWith('1')).map((id) => ({ playerId: id, season: 2025, teams: 'XYZ', ipOuts: 30, era: 3.0 }));
       }
       return rows as T[];
     },
@@ -35,7 +35,8 @@ const watchlistQuery = (ids: string[]) => ({
   query: `query Watchlist(${ids.map((_, i) => `$p${i}: ID!`).join(', ')}) {
       ${ids.map((_, i) => `p${i}: player(id: $p${i}) { ...W }`).join(' ')} }
     fragment W on Player { id name primaryPosition lastTeamId lastSeason
-      battingSeasons { season plateAppearances ops } pitchingSeasons { season ipOuts era } }`,
+      battingSeasons { season teams plateAppearances homeRuns battingAvg onBasePct sluggingPct ops }
+      pitchingSeasons { season teams ipOuts era whip strikeouts kPer9 } }`,
   variables: Object.fromEntries(ids.map((id, i) => [`p${i}`, id])),
 });
 
@@ -61,7 +62,7 @@ test('batched seasons reach the right players; a missing player and a player wit
   assert.equal(res.body.errors, undefined);
   const { p0, p1, p2, p3 } = res.body.data;
   assert.deepEqual(p0.battingSeasons.map((s: { season: number }) => s.season), [2024, 2025]);
-  assert.deepEqual(p0.pitchingSeasons, [{ season: 2025, ipOuts: 30, era: 3 }]);
+  assert.deepEqual(p0.pitchingSeasons, [{ season: 2025, teams: 'XYZ', ipOuts: 30, era: 3, whip: null, strikeouts: null, kPer9: null }]);
   assert.deepEqual(p1.pitchingSeasons, []);
   assert.equal(p2, null);
   assert.deepEqual(p3, p0); // the same player twice is loaded once and returned twice

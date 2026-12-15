@@ -225,8 +225,14 @@ export const can = (config: AppConfig | null, role: Role) => Boolean(config?.use
 
 export interface WatchlistPlayer {
   id: string; name: string; primaryPosition: string | null; lastTeamId: string | null; lastSeason: number | null;
-  battingSeasons: { season: number; plateAppearances: number | null; ops: number | null }[];
-  pitchingSeasons: { season: number; ipOuts: number | null; era: number | null }[];
+  battingSeasons: {
+    season: number; teams: string; plateAppearances: number | null; homeRuns: number | null; battingAvg: number | null;
+    onBasePct: number | null; sluggingPct: number | null; ops: number | null;
+  }[];
+  pitchingSeasons: {
+    season: number; teams: string; ipOuts: number | null; era: number | null; whip: number | null;
+    strikeouts: number | null; kPer9: number | null;
+  }[];
 }
 
 export interface WatchlistResult {
@@ -275,7 +281,8 @@ export const api = {
     const { data, failed } = await graphqlPartial<Record<string, WatchlistPlayer | null>>(
       `query Watchlist(${params}) { ${fields} }
        fragment W on Player { id name primaryPosition lastTeamId lastSeason
-         battingSeasons { season plateAppearances ops } pitchingSeasons { season ipOuts era } }`,
+         battingSeasons { season teams plateAppearances homeRuns battingAvg onBasePct sluggingPct ops }
+         pitchingSeasons { season teams ipOuts era whip strikeouts kPer9 } }`,
       Object.fromEntries(ids.map((id, i) => [`p${i}`, id])), s);
     const unavailable = ids.map((_, i) => failed.has(`p${i}`));
     if (unavailable.length > 0 && unavailable.every(Boolean)) throw new ApiError(200, 'The watchlist could not be loaded.');

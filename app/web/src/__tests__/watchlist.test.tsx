@@ -4,16 +4,21 @@ import { vi } from 'vitest';
 import { WatchStar } from '../components/WatchStar';
 import { ClubProvider } from '../lib/club';
 import { readWatchlist, storageKey } from '../lib/watchlist';
-import { latestLine, WatchlistPage } from '../pages/WatchlistPage';
+import { defaultWatchView, watchlistSeasons } from '../lib/watchlistSeasons';
+import { WatchlistPage } from '../pages/WatchlistPage';
 
+const bat = (season: number, teams: string, plateAppearances: number, ops: number, more: object = {}) => ({
+  season, teams, plateAppearances, ops, homeRuns: 20, battingAvg: 0.27, onBasePct: 0.34, sluggingPct: ops - 0.34, ...more });
+const pit = (season: number, teams: string, ipOuts: number, era: number) => ({
+  season, teams, ipOuts, era, whip: 1.1, strikeouts: 190, kPer9: 9.5 });
 const PLAYERS: Record<string, object> = {
   alpha01: { id: 'alpha01', name: 'Al Alpha', primaryPosition: 'SS', lastTeamId: 'BAL', lastSeason: 2025,
-    battingSeasons: [{ season: 2024, plateAppearances: 600, ops: 0.893 }, { season: 2025, plateAppearances: 651, ops: 0.787 }],
+    battingSeasons: [bat(2024, 'BAL', 600, 0.893, { homeRuns: 37 }), bat(2025, 'BAL', 651, 0.787, { homeRuns: 17 })],
     pitchingSeasons: [] },
   bravo01: { id: 'bravo01', name: 'Bo Bravo', primaryPosition: 'P', lastTeamId: 'SEA', lastSeason: 2025,
-    battingSeasons: [{ season: 2025, plateAppearances: 2, ops: 0.5 }], pitchingSeasons: [{ season: 2025, ipOuts: 540, era: 3.21 }] },
+    battingSeasons: [bat(2025, 'SEA', 2, 0.5)], pitchingSeasons: [pit(2025, 'SEA', 540, 3.21)] },
   cyc01: { id: 'cyc01', name: 'Cy Cole', primaryPosition: 'CF', lastTeamId: 'KCA', lastSeason: 2025,
-    battingSeasons: [{ season: 2025, plateAppearances: 500, ops: 0.821 }], pitchingSeasons: [] },
+    battingSeasons: [bat(2025, 'KCA', 500, 0.821)], pitchingSeasons: [] },
 };
 let user = 'Ana Analyst';
 let graphqlBodies: string[] = [];
@@ -84,18 +89,43 @@ test('damaged stored data is ignored: invalid ids and duplicates never reach the
   expect(readWatchlist('x').ids).toEqual([]);
 });
 
-test('the list says it is browser-local, links each profile, and shows the latest OPS or ERA', async () => {
+const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => c.textContent);
+const columns = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
+
+test('the list says it is browser-local, links each profile, and shows every player for the same season', async () => {
   localStorage.setItem(storageKey(user), '["alpha01","bravo01"]');
   app();
   expect(await screen.findByText(/Saved in this browser only, for Ana Analyst/)).toBeInTheDocument();
   const alpha = (await screen.findByRole('rowheader', { name: 'Al Alpha' })).closest('tr')!;
   expect(within(alpha).getByRole('link', { name: 'Al Alpha' })).toHaveAttribute('href', '/players/alpha01');
-  expect(alpha).toHaveTextContent('.787 OPS, 2025');
-  const bravo = screen.getByRole('rowheader', { name: 'Bo Bravo' }).closest('tr')!;
-  expect(bravo).toHaveTextContent('3.21 ERA, 2025');
+  expect(columns().slice(2)).toEqual(['Player', 'Team', 'Pos', 'PA', 'AVG', 'OBP', 'SLG', 'OPS', 'HR', 'Action']);
+  expect(screen.getByRole('combobox')).toHaveValue('2025');                 // the newest season any listed player batted
+  expect(cells(alpha).slice(2, 10)).toEqual(['BAL', 'SS', '651', '.270', '.340', '.447', '.787', '17']);
   // one GraphQL request for the whole list, asking for no scouting fields
   expect(graphqlBodies).toHaveLength(1);
   expect(graphqlBodies[0]).not.toMatch(/scouting/i);
+});
+
+test('choosing a season shows every player for that season, and says who did not play', async () => {
+  localStorage.setItem(storageKey(user), '["alpha01","bravo01"]');
+  app();
+  fireEvent.change(await screen.findByRole('combobox'), { target: { value: '2024' } });
+  const alpha = screen.getByRole('rowheader', { name: /Al Alpha/ }).closest('tr')!;
+  expect(cells(alpha)[8]).toBe('.893');  // OPS
+  expect(cells(alpha)[9]).toBe('37');    // HR
+  const bravo = screen.getByRole('rowheader', { name: /Bo Bravo/ }).closest('tr')!;
+  expect(bravo).toHaveTextContent('did not bat in 2024');
+  expect(cells(bravo).slice(2)).toEqual(['—', 'P', '—', '—', '—', '—', '—', '—', expect.anything()]);
+  expect(screen.getByTestId('url')).toHaveTextContent('season=2024');       // shareable
+});
+
+test('the pitching view shows pitching metrics for the same season', async () => {
+  localStorage.setItem(storageKey(user), '["alpha01","bravo01"]');
+  app('/watchlist?view=pitching');
+  const bravo = (await screen.findByRole('rowheader', { name: /Bo Bravo/ })).closest('tr')!;
+  expect(columns().slice(5, 10)).toEqual(['IP', 'ERA', 'WHIP', 'SO', 'K/9']);
+  expect(cells(bravo).slice(4, 9)).toEqual(['180.0', '3.21', '1.10', '190', '9.5']);
+  expect(screen.getByRole('rowheader', { name: /Al Alpha/ })).toHaveTextContent('did not pitch in 2025');
 });
 
 test('two selected players open the comparison', async () => {
@@ -106,7 +136,8 @@ test('two selected players open the comparison', async () => {
   fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Al Alpha to compare' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Select Cy Cole to compare' }));
   fireEvent.click(screen.getByRole('button', { name: /Compare selected \(2\/2\)/ }));
-  await waitFor(() => expect(screen.getByTestId('url')).toHaveTextContent('/players/compare?a=alpha01&b=cyc01'));
+  // The comparison opens on the season and view shown.
+  await waitFor(() => expect(screen.getByTestId('url')).toHaveTextContent('/players/compare?a=alpha01&b=cyc01&season=2025&view=batting'));
 });
 
 test('removing from the list page updates the list; clearing asks first', async () => {
@@ -169,7 +200,12 @@ test('when the browser refuses storage the list still works for the visit and sa
   vi.restoreAllMocks();
 });
 
-test('the latest line prefers the pitcher view for pitchers and skips seasons without playing time', () => {
-  expect(latestLine(PLAYERS.bravo01 as never)).toEqual({ season: 2025, label: 'ERA', value: '3.21' });
-  expect(latestLine(PLAYERS.alpha01 as never)).toEqual({ season: 2025, label: 'OPS', value: '.787' });
+test('the seasons offered are those someone on the list played, newest first; mostly pitchers open on pitching', () => {
+  const list = [PLAYERS.alpha01, PLAYERS.bravo01, PLAYERS.cyc01, null] as never[];
+  expect(watchlistSeasons(list, 'batting')).toEqual([2025, 2024]);
+  expect(watchlistSeasons(list, 'pitching')).toEqual([2025]);
+  expect(defaultWatchView(list)).toBe('batting');
+  expect(defaultWatchView([PLAYERS.bravo01, PLAYERS.bravo01, PLAYERS.alpha01] as never[])).toBe('pitching');
+  const benchOnly = { ...PLAYERS.alpha01, battingSeasons: [bat(2023, 'BAL', 0, 0)] };
+  expect(watchlistSeasons([benchOnly] as never[], 'batting')).toEqual([]);   // no plate appearance: not a season played
 });

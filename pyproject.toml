@@ -1,0 +1,24 @@
+[project]
+name = "baseball-systems-platform"
+version = "0.1.0"
+description = "SQL Server to Snowflake baseball data platform: bronze/silver/gold, Airflow, data quality"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["app", "data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = ["S101", "S608"]  # asserts in tests; SQL is built from trusted catalog identifiers, values are bound
+
+[tool.ruff.lint.per-file-ignores]
+"bbdp/catalog.py" = ["E741"]
+"tests/*" = ["S"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff.format]
+exclude = ["bbdp/catalog.py"]

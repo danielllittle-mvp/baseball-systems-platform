@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "STL"
+ ],
+ "rows": [
+  {
+   "franchiseId": "STL",
+   "franchiseName": "St. Louis Cardinals",
+   "isActive": true,
+   "mlbTeamId": 138,
+   "clubAbbrev": "STL",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 0,
+   "pennants": 0
+  }
+ ]
+}

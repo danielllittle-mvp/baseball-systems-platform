@@ -1,0 +1,27 @@
+{
+ "sql": "SELECT l.PLAYER_ID, d.PLAYER_NAME, l.HOME_RUNS, l.HR_RANK FROM GOLD.TEAM_SEASON_HR_LEADERS l LEFT JOIN GOLD.DIM_PLAYER d ON d.PLAYER_ID = l.PLAYER_ID WHERE l.TEAM_ID = ? AND l.SEASON = ? ORDER BY l.HR_RANK, d.PLAYER_NAME",
+ "binds": [
+  "CLE",
+  2025
+ ],
+ "rows": [
+  {
+   "playerId": "ramirjo01",
+   "playerName": "Jose Ramirez",
+   "homeRuns": 30,
+   "hrRank": 1
+  },
+  {
+   "playerId": "manzaky01",
+   "playerName": "Kyle Manzardo",
+   "homeRuns": 27,
+   "hrRank": 2
+  },
+  {
+   "playerId": "naylobo01",
+   "playerName": "Bo Naylor",
+   "homeRuns": 14,
+   "hrRank": 3
+  }
+ ]
+}

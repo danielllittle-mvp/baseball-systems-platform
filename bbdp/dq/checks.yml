@@ -1,0 +1,185 @@
+# Data quality checks.  Each query returns the number of failing rows.
+# severity ERROR blocks publishing GOLD; WARN records the result and alerts.
+# threshold: the number of failing rows tolerated before the check fails.
+# {{gold}} resolves to GOLD_STAGING during a build, so checks run before publish.
+
+checks:
+  # ---------- SILVER: completeness, uniqueness, validity ----------
+  - name: people_player_id_unique
+    layer: SILVER
+    table: SILVER.PEOPLE
+    severity: ERROR
+    description: Each legacy player id appears once.
+    sql: SELECT COUNT(*) - COUNT(DISTINCT PLAYER_ID) FROM SILVER.PEOPLE
+
+  - name: people_required_names
+    layer: SILVER
+    table: SILVER.PEOPLE
+    severity: WARN
+    threshold: 50
+    description: Players should have a last name (a few 19th-century records do not).
+    sql: SELECT COUNT(*) FROM SILVER.PEOPLE WHERE NAME_LAST IS NULL
+
+  - name: batting_valid_numeric_values
+    layer: SILVER
+    table: SILVER.BATTING
+    severity: ERROR
+    description: Batting season and counting stats parsed as numbers (TRY_CAST did not null them out).
+    sql: |
+      SELECT COUNT(*) FROM BRONZE.LAHMAN_BATTING
+      WHERE _BATCH_ID = '{{batch_id}}'
+        AND ((YEARID IS NOT NULL AND TRY_CAST(YEARID AS INTEGER) IS NULL)
+          OR (AB IS NOT NULL AND TRY_CAST(AB AS INTEGER) IS NULL)
+          OR (HR IS NOT NULL AND TRY_CAST(HR AS INTEGER) IS NULL))
+
+  - name: batting_hits_not_above_at_bats
+    layer: SILVER
+    table: SILVER.BATTING
+    severity: WARN
+    threshold: 5
+    description: >-
+      Hits should not exceed at-bats and home runs should not exceed hits.  The source
+      contains a known 1912 record (tayloci99, HR = 1 with H = 0); new cases alert.
+    sql: SELECT COUNT(*) FROM SILVER.BATTING WHERE H > AB OR HR > H
+
+  - name: batting_player_exists
+    layer: SILVER
+    table: SILVER.BATTING
+    severity: ERROR
+    description: Every batting row references a known player (referential integrity).
+    sql: |
+      SELECT COUNT(*) FROM SILVER.BATTING b
+      LEFT JOIN SILVER.PEOPLE p ON p.PLAYER_ID = b.PLAYER_ID
+      WHERE p.PLAYER_ID IS NULL
+
+  - name: batting_team_season_exists
+    layer: SILVER
+    table: SILVER.BATTING
+    severity: ERROR
+    description: Every batting row references a known team-season.
+    sql: |
+      SELECT COUNT(*) FROM SILVER.BATTING b
+      LEFT JOIN SILVER.TEAM_SEASONS t ON t.SEASON = b.SEASON AND t.TEAM_ID = b.TEAM_ID
+      WHERE t.TEAM_ID IS NULL
+
+  - name: pitching_outs_non_negative
+    layer: SILVER
+    table: SILVER.PITCHING
+    severity: ERROR
+    description: Innings pitched (outs), earned runs, and strikeouts are never negative.
+    sql: SELECT COUNT(*) FROM SILVER.PITCHING WHERE IP_OUTS < 0 OR ER < 0 OR SO < 0
+
+  - name: team_seasons_wins_losses_vs_games
+    layer: SILVER
+    table: SILVER.TEAM_SEASONS
+    severity: WARN
+    threshold: 25
+    description: Wins plus losses should not exceed games played (ties exist in early seasons).
+    sql: SELECT COUNT(*) FROM SILVER.TEAM_SEASONS WHERE W + L > G
+
+  - name: scouting_grades_on_20_80_scale
+    layer: SILVER
+    table: SILVER.SCOUTING_REPORTS
+    severity: ERROR
+    description: Scouting grades use the 20-80 scale.
+    sql: |
+      SELECT COUNT(*) FROM SILVER.SCOUTING_REPORTS
+      WHERE HIT_GRADE NOT BETWEEN 20 AND 80 OR POWER_GRADE NOT BETWEEN 20 AND 80
+         OR ARM_GRADE NOT BETWEEN 20 AND 80 OR FUTURE_VALUE NOT BETWEEN 20 AND 80
+
+  # ---------- Identifier reconciliation ----------
+  - name: xref_exceptions_never_publish_vendor_ids
+    layer: SILVER
+    table: SILVER.PLAYER_ID_XREF
+    severity: ERROR
+    description: Conflicting or ambiguous identifier matches never carry an MLBAM or FanGraphs id.
+    sql: |
+      SELECT COUNT(*) FROM SILVER.PLAYER_ID_XREF
+      WHERE MATCH_METHOD IN ('CONFLICT', 'AMBIGUOUS') AND (MLBAM_ID IS NOT NULL OR FANGRAPHS_ID IS NOT NULL)
+
+  - name: xref_mlbam_unique
+    layer: SILVER
+    table: SILVER.PLAYER_ID_XREF
+    severity: ERROR
+    description: One MLBAM id maps to at most one legacy player.
+    sql: |
+      SELECT COUNT(*) FROM (
+        SELECT MLBAM_ID FROM SILVER.PLAYER_ID_XREF
+        WHERE MLBAM_ID IS NOT NULL GROUP BY MLBAM_ID HAVING COUNT(*) > 1)
+
+  - name: xref_exception_volume
+    layer: SILVER
+    table: SILVER.PLAYER_ID_EXCEPTIONS
+    severity: WARN
+    threshold: 150
+    description: >-
+      Identifier exceptions stay near their known baseline; a jump usually means a
+      vendor file or legacy change broke matching.
+    sql: SELECT COUNT(*) FROM SILVER.PLAYER_ID_EXCEPTIONS
+
+  - name: xref_recent_players_matched
+    layer: SILVER
+    table: SILVER.PLAYER_ID_XREF
+    severity: WARN
+    threshold: 25
+    description: Players active since 2015 should have an MLBAM id (needed for Statcast joins).
+    sql: |
+      SELECT COUNT(*) FROM SILVER.PLAYER_ID_XREF x
+      JOIN SILVER.PEOPLE p ON p.PLAYER_ID = x.PLAYER_ID
+      WHERE p.FINAL_GAME_DATE >= '2015-01-01' AND x.MLBAM_ID IS NULL
+
+  - name: xref_birth_year_agrees
+    layer: SILVER
+    table: SILVER.PLAYER_ID_XREF
+    severity: WARN
+    threshold: 50
+    description: Matched vendor records agree with the club's birth year (within one year).
+    sql: SELECT COUNT(*) FROM SILVER.PLAYER_ID_XREF WHERE BIRTH_YEAR_AGREES = FALSE
+
+  # ---------- GOLD (candidate tables, checked before publish) ----------
+  - name: gold_batting_rates_in_range
+    layer: GOLD
+    table: GOLD.PLAYER_SEASON_BATTING
+    severity: ERROR
+    description: Rate stats fall in valid ranges.
+    sql: |
+      SELECT COUNT(*) FROM {{gold}}.PLAYER_SEASON_BATTING
+      WHERE BATTING_AVG > 1 OR ON_BASE_PCT > 1 OR SLUGGING_PCT > 4 OR BATTING_AVG < 0
+
+  - name: gold_team_summary_one_row_per_team_season
+    layer: GOLD
+    table: GOLD.TEAM_SEASON_SUMMARY
+    severity: ERROR
+    description: Exactly one row per team-season.
+    sql: |
+      SELECT COUNT(*) FROM (
+        SELECT SEASON, TEAM_ID FROM {{gold}}.TEAM_SEASON_SUMMARY
+        GROUP BY SEASON, TEAM_ID HAVING COUNT(*) > 1)
+
+  - name: gold_current_franchises_have_mlb_team_id
+    layer: GOLD
+    table: GOLD.TEAM_SEASON_SUMMARY
+    severity: ERROR
+    description: Every franchise active in the latest season maps to an MLB Stats API team id.
+    sql: |
+      SELECT COUNT(*) FROM {{gold}}.TEAM_SEASON_SUMMARY
+      WHERE SEASON = (SELECT MAX(SEASON) FROM {{gold}}.TEAM_SEASON_SUMMARY) AND MLB_TEAM_ID IS NULL
+
+  - name: gold_rosters_one_row_per_player_team_season
+    layer: GOLD
+    table: GOLD.TEAM_ROSTERS
+    severity: ERROR
+    description: A player appears once per team-season roster.
+    sql: |
+      SELECT COUNT(*) FROM (
+        SELECT SEASON, TEAM_ID, PLAYER_ID FROM {{gold}}.TEAM_ROSTERS
+        GROUP BY SEASON, TEAM_ID, PLAYER_ID HAVING COUNT(*) > 1)
+
+  - name: gold_latest_season_present
+    layer: GOLD
+    table: GOLD.PLAYER_SEASON_BATTING
+    severity: ERROR
+    description: The newest season in the source is present after the rebuild (no silent truncation).
+    sql: |
+      SELECT CASE WHEN (SELECT MAX(SEASON) FROM {{gold}}.PLAYER_SEASON_BATTING)
+                     = (SELECT MAX(SEASON) FROM SILVER.BATTING) THEN 0 ELSE 1 END

@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "COL"
+ ],
+ "rows": [
+  {
+   "franchiseId": "COL",
+   "franchiseName": "Colorado Rockies",
+   "isActive": true,
+   "mlbTeamId": 115,
+   "clubAbbrev": "COL",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 0,
+   "pennants": 0
+  }
+ ]
+}

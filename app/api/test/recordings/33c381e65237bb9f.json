@@ -1,0 +1,35 @@
+{
+ "sql": "SELECT * FROM GOLD.DIM_PLAYER WHERE PLAYER_ID IN (?)",
+ "binds": [
+  "hendegu01"
+ ],
+ "rows": [
+  {
+   "playerId": "hendegu01",
+   "nameFirst": "Gunnar",
+   "nameLast": "Henderson",
+   "playerName": "Gunnar Henderson",
+   "nameGiven": "Gunnar Randal",
+   "birthDate": "2001-06-29",
+   "birthCity": "Montgomery",
+   "birthState": "AL",
+   "birthCountry": "USA",
+   "heightIn": 74,
+   "weightLb": 210,
+   "bats": "L",
+   "throws": "R",
+   "debutDate": "2022-08-31",
+   "finalGameDate": null,
+   "primaryPosition": "SS",
+   "lastSeason": 2025,
+   "lastTeamId": "BAL",
+   "lastFranchiseId": "BAL",
+   "mlbamId": 683002,
+   "fangraphsId": 26289,
+   "bbrefId": "hendegu01",
+   "retroId": "hendg002",
+   "idMatchMethod": "BBREF_AND_RETRO",
+   "idBirthYearAgrees": true
+  }
+ ]
+}

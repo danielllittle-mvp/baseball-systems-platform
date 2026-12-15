@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "PIT"
+ ],
+ "rows": [
+  {
+   "franchiseId": "PIT",
+   "franchiseName": "Pittsburgh Pirates",
+   "isActive": true,
+   "mlbTeamId": 134,
+   "clubAbbrev": "PIT",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 0,
+   "pennants": 0
+  }
+ ]
+}

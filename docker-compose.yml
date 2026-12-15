@@ -1,0 +1,73 @@
+# Local environment.  Two profiles:
+#   docker compose --profile app up --build        API (reads Snowflake GOLD) + web
+#   docker compose --profile platform up --build   SQL Server (legacy source) + Airflow for the pipelines
+# Secrets come from .env (copy .env.example); nothing secret is committed.
+
+services:
+  # ------------------------------------------------------------------ application
+  api:
+    profiles: ["app"]
+    build: ./app/api
+    secrets: [snowflake_app_key]
+    environment:
+      HOME_FRANCHISE_ID: ${HOME_FRANCHISE_ID:-}
+      CORS_ORIGINS: http://localhost:8080
+      SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT:-}
+      SNOWFLAKE_APP_USER: ${SNOWFLAKE_APP_USER:-}
+      SNOWFLAKE_APP_PRIVATE_KEY_PATH: /run/secrets/snowflake_app_key
+      SNOWFLAKE_DATABASE: ${SNOWFLAKE_DATABASE:-BASEBALL_OPS}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-5}
+    ports: ["4000:4000"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+
+  web:
+    profiles: ["app"]
+    build: ./app/web
+    depends_on: [api]
+    ports: ["8080:8080"]
+
+  # ------------------------------------------------------------------ data platform
+  sqlserver:
+    profiles: ["platform"]
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64  # runs under emulation on Apple silicon
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?set MSSQL_SA_PASSWORD in .env}
+      MSSQL_PID: Developer
+    ports: ["1433:1433"]
+    volumes: [mssql-data:/var/opt/mssql]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      retries: 12
+
+  airflow:
+    profiles: ["platform"]
+    build:
+      context: .
+      dockerfile: docker/airflow/Dockerfile
+    command: standalone  # scheduler + webserver + SQLite metadata: local development only
+    depends_on:
+      sqlserver: { condition: service_healthy }
+    env_file: .env
+    environment:
+      MSSQL_HOST: sqlserver
+      BBDP_DATA_DIR: /opt/airflow/project/data
+      PYTHONPATH: /opt/airflow/project:/opt/airflow/project/dags
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/project/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    volumes:
+      - ./:/opt/airflow/project
+    ports: ["8081:8080"]
+
+volumes:
+  mssql-data:
+
+secrets:
+  # The API service user's private key (read-only BASEBALL_APP_READER role).  Mounted, never baked into the image.
+  snowflake_app_key:
+    file: ${SNOWFLAKE_APP_PRIVATE_KEY_PATH:-./.secrets/snowflake_app_key.p8}

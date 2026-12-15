@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "LAD"
+ ],
+ "rows": [
+  {
+   "franchiseId": "LAD",
+   "franchiseName": "Los Angeles Dodgers",
+   "isActive": true,
+   "mlbTeamId": 119,
+   "clubAbbrev": "LAD",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 2,
+   "pennants": 2
+  }
+ ]
+}

@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "MIL"
+ ],
+ "rows": [
+  {
+   "franchiseId": "MIL",
+   "franchiseName": "Milwaukee Brewers",
+   "isActive": true,
+   "mlbTeamId": 158,
+   "clubAbbrev": "MIL",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 0,
+   "pennants": 0
+  }
+ ]
+}

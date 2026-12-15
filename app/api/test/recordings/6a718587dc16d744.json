@@ -1,0 +1,15 @@
+{
+ "sql": "SELECT * FROM OPS.FEED_ARRIVALS ORDER BY RECORDED_AT DESC LIMIT 10",
+ "binds": [],
+ "rows": [
+  {
+   "feed": "chadwick_register",
+   "feedDate": "2026-12-14",
+   "fileName": "people.csv",
+   "rowCount": 2374,
+   "status": "ACCEPTED",
+   "message": "Loaded to BRONZE",
+   "recordedAt": "2026-12-15T00:10:43.000Z"
+  }
+ ]
+}

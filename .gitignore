@@ -1,0 +1,23 @@
+# Secrets
+.env
+*.p8
+*.pem
+.secrets/
+
+# Data (fetched by scripts/fetch_public_data.py; tests use tests/fixtures)
+data/
+
+# Build output and dependencies
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.venv/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

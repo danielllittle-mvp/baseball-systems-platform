@@ -1,0 +1,7 @@
+{
+ "sql": "SELECT * FROM GOLD.DIM_PLAYER WHERE PLAYER_ID = ?",
+ "binds": [
+  "nobody999"
+ ],
+ "rows": []
+}

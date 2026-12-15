@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "TEX"
+ ],
+ "rows": [
+  {
+   "franchiseId": "TEX",
+   "franchiseName": "Texas Rangers",
+   "isActive": true,
+   "mlbTeamId": 140,
+   "clubAbbrev": "TEX",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 1,
+   "pennants": 1
+  }
+ ]
+}

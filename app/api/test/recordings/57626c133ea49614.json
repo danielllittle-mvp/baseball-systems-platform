@@ -1,0 +1,62 @@
+{
+ "sql": "SELECT TABLE_NAME, BATCH_ID, COUNT(*) AS CHECKS, SUM(CASE WHEN STATUS = 'MISMATCH' THEN 1 ELSE 0 END) AS MISMATCHES, MAX(CHECKED_AT) AS CHECKED_AT FROM OPS.RECONCILIATION_RESULTS WHERE BATCH_ID = (SELECT MAX(BATCH_ID) FROM OPS.RECONCILIATION_RESULTS) GROUP BY TABLE_NAME, BATCH_ID ORDER BY TABLE_NAME",
+ "binds": [],
+ "rows": [
+  {
+   "tableName": "lahman_appearances",
+   "batchId": "20261214T120000",
+   "checks": 1,
+   "mismatches": 0,
+   "checkedAt": "2026-12-15T00:10:43.000Z"
+  },
+  {
+   "tableName": "lahman_batting",
+   "batchId": "20261214T120000",
+   "checks": 1,
+   "mismatches": 0,
+   "checkedAt": "2026-12-15T00:10:43.000Z"
+  },
+  {
+   "tableName": "lahman_fielding",
+   "batchId": "20261214T120000",
+   "checks": 1,
+   "mismatches": 0,
+   "checkedAt": "2026-12-15T00:10:43.000Z"
+  },
+  {
+   "tableName": "lahman_people",
+   "batchId": "20261214T120000",
+   "checks": 1,
+   "mismatches": 0,
+   "checkedAt": "2026-12-15T00:10:43.000Z"
+  },
+  {
+   "tableName": "lahman_pitching",
+   "batchId": "20261214T120000",
+   "checks": 1,
+   "mismatches": 0,
+   "checkedAt": "2026-12-15T00:10:43.000Z"
+  },
+  {
+   "tableName": "lahman_teams",
+   "batchId": "20261214T120000",
+   "checks": 1,
+   "mismatches": 0,
+   "checkedAt": "2026-12-15T00:10:43.000Z"
+  },
+  {
+   "tableName": "lahman_teams_franchises",
+   "batchId": "20261214T120000",
+   "checks": 1,
+   "mismatches": 0,
+   "checkedAt": "2026-12-15T00:10:43.000Z"
+  },
+  {
+   "tableName": "scouting_reports",
+   "batchId": "20261214T120000",
+   "checks": 1,
+   "mismatches": 0,
+   "checkedAt": "2026-12-15T00:10:43.000Z"
+  }
+ ]
+}

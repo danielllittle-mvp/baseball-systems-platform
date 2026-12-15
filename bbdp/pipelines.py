@@ -1,0 +1,241 @@
+"""Pipeline entry points, used by the Airflow DAGs and from the command line.
+
+    python -m bbdp.pipelines legacy-migration            # SQL Server -> BRONZE -> SILVER -> GOLD
+    python -m bbdp.pipelines legacy-migration --batch-id 20261214T230000   # re-run a batch
+    python -m bbdp.pipelines vendor-register --feed-date 2026-12-14
+    python -m bbdp.pipelines mlb-rosters --date 2026-12-14 [--team-id 108 --team-id 111]
+    python -m bbdp.pipelines parity
+
+Each step is a function so Airflow can run, retry, and backfill them individually.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+from datetime import date
+
+from bbdp import dq, extract, load_bronze, mlb_api, parity, reconcile, transform, vendor_feed
+from bbdp.config import get_settings
+from bbdp.connections import mssql, snowflake
+from bbdp.runlog import alert, new_batch_id, pipeline_run
+
+log = logging.getLogger("bbdp")
+
+LOADER = {"role": "BASEBALL_ENGINEER", "warehouse": "BASEBALL_LOAD_WH"}
+TRANSFORMER = {"role": "BASEBALL_ENGINEER", "warehouse": "BASEBALL_TRANSFORM_WH"}
+
+
+class ReconciliationFailed(Exception):
+    pass
+
+
+class DataQualityFailed(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- legacy migration steps
+def step_extract(batch_id: str) -> dict:
+    manifest = extract.extract_all(batch_id)
+    log.info("Extracted %s", {k: v["rows"] for k, v in manifest["tables"].items()})
+    return manifest
+
+
+def step_load_bronze(batch_id: str, triggered_by: str = "manual") -> dict[str, int]:
+    extract_dir = get_settings().data_dir / "extracts" / batch_id
+    manifest = json.loads((extract_dir / "manifest.json").read_text())
+    with snowflake(**LOADER) as conn, pipeline_run(conn, "legacy_load_bronze", batch_id, triggered_by) as run:
+        with run.step("put_and_copy") as info:
+            loaded = load_bronze.load_all(conn, extract_dir, batch_id, manifest)
+            info["rows"] = sum(loaded.values())
+    return loaded
+
+
+def step_reconcile(batch_id: str, triggered_by: str = "manual") -> None:
+    with (
+        mssql() as ms,
+        snowflake(**TRANSFORMER) as conn,
+        pipeline_run(conn, "legacy_reconcile", batch_id, triggered_by) as run,
+    ):
+        with run.step("source_to_bronze") as info:
+            checks = reconcile.reconcile(ms, conn, run.run_id, batch_id)
+            total, mismatches = reconcile.summarize(checks)
+            info["rows"] = total
+            info["message"] = f"{len(mismatches)} mismatches of {total} checks"
+        if mismatches:
+            detail = "\n".join(
+                f"{c.table} {c.partition} {c.metric}: source={c.source} target={c.target}" for c in mismatches[:20]
+            )
+            raise ReconciliationFailed(f"{len(mismatches)} reconciliation mismatches; cutover blocked.\n{detail}")
+
+
+def step_build_and_publish(batch_id: str, triggered_by: str = "manual") -> list[str]:
+    with snowflake(**TRANSFORMER) as conn, pipeline_run(conn, "build_silver_gold", batch_id, triggered_by) as run:
+        with run.step("silver") as info:
+            info["rows"] = transform.run_layer(conn, "silver", batch_id)
+        with run.step("gold_staging") as info:
+            info["rows"] = transform.run_layer(conn, "gold", batch_id, gold_schema="GOLD_STAGING")
+        with run.step("data_quality") as info:
+            results = dq.run_checks(conn, dq.load_checks(), {"batch_id": batch_id, "gold": "GOLD_STAGING"})
+            dq.record_results(conn, run.run_id, results)
+            failed = [r for r in results if not r.passed]
+            info["rows"] = len(results)
+            info["message"] = f"{len(failed)} of {len(results)} checks failed"
+            for r in failed:
+                if not r.blocks_publish:
+                    alert(f"Data quality warning: {r.check.name}", f"{r.failing_rows} rows. {r.check.description}")
+            blocking = [r for r in results if r.blocks_publish]
+            if blocking:
+                names = ", ".join(f"{r.check.name} ({r.failing_rows})" for r in blocking)
+                raise DataQualityFailed(f"GOLD not published; blocking checks failed: {names}")
+        with run.step("publish_gold") as info:
+            published = transform.publish_gold(conn, batch_id)
+            info["rows"] = len(published)
+            info["message"] = ", ".join(published)
+    return published
+
+
+def step_parity(triggered_by: str = "manual") -> None:
+    with (
+        mssql() as ms,
+        snowflake(**TRANSFORMER) as conn,
+        pipeline_run(conn, "report_parity", None, triggered_by) as run,
+    ):
+        with run.step("legacy_vs_gold") as info:
+            results = parity.run_parity(ms, conn, run.run_id)
+            bad = [r for r in results if r.status != "MATCH"]
+            info["rows"] = len(results)
+            info["message"] = f"{len(bad)} mismatches"
+        if bad:
+            detail = "\n".join(
+                f"{r.spec.gold_table}.{r.metric}: legacy={r.legacy} snowflake={r.snowflake}" for r in bad
+            )
+            raise ReconciliationFailed(f"Report parity failed; keep consumers on legacy reports.\n{detail}")
+
+
+def legacy_migration(batch_id: str | None = None, triggered_by: str = "manual") -> str:
+    batch_id = batch_id or new_batch_id()
+    extract_dir = get_settings().data_dir / "extracts" / batch_id
+    if not (extract_dir / "manifest.json").exists():
+        step_extract(batch_id)
+    step_load_bronze(batch_id, triggered_by)
+    step_reconcile(batch_id, triggered_by)
+    step_build_and_publish(batch_id, triggered_by)
+    step_parity(triggered_by)
+    return batch_id
+
+
+# ---------------------------------------------------------------- vendor feed
+def feed_has_arrived(feed_date: date) -> bool:
+    """Sensor poke: True once the vendor file is in the landing zone."""
+    return vendor_feed.feed_path(feed_date).exists()
+
+
+def record_feed_late(feed_date: date) -> None:
+    """Called once when the arrival sensor times out (the feed missed its deadline)."""
+    path = vendor_feed.feed_path(feed_date)
+    with snowflake(**LOADER) as conn:
+        vendor_feed.record_arrival(conn, feed_date, None, None, "LATE", f"Not received by deadline: {path}")
+    alert(f"Vendor feed late: {vendor_feed.FEED} {feed_date}", f"Expected {path}")
+
+
+def vendor_register(feed_date: date, triggered_by: str = "manual") -> int:
+    path = vendor_feed.feed_path(feed_date)
+    if not path.exists():
+        raise vendor_feed.FeedNotArrived(f"No vendor file at {path}")
+    with snowflake(**LOADER) as conn, pipeline_run(conn, "vendor_register", feed_date.isoformat(), triggered_by) as run:
+        with run.step("validate") as info:
+            check = vendor_feed.validate_file(path, vendor_feed.previous_accepted_rows(conn, feed_date))
+            info["rows"] = check.rows
+            if not check.ok:
+                moved = vendor_feed.quarantine(path, feed_date)
+                message = "; ".join(check.errors)
+                vendor_feed.record_arrival(conn, feed_date, path.name, check.rows, "QUARANTINED", message)
+                raise vendor_feed.FeedRejected(f"Quarantined to {moved}: {message}")
+        with run.step("load_bronze") as info:
+            loaded = vendor_feed.load_feed(conn, path, feed_date, new_batch_id())
+            if loaded != check.rows:
+                raise RuntimeError(f"Validated {check.rows:,} rows but loaded {loaded:,}")
+            vendor_feed.record_arrival(conn, feed_date, path.name, loaded, "ACCEPTED", "Loaded to BRONZE")
+            info["rows"] = loaded
+    return loaded
+
+
+# ---------------------------------------------------------------- MLB Stats API
+def mlb_rosters(on_date: date, team_ids: list[int], roster_type: str = "40Man", triggered_by: str = "manual") -> int:
+    batch_id = new_batch_id()
+    with snowflake(**LOADER) as conn, pipeline_run(conn, "mlb_rosters", on_date.isoformat(), triggered_by) as run:
+        with run.step("fetch_and_load") as info:
+            for team_id in team_ids:
+                payload = mlb_api.fetch_roster(team_id, roster_type, on_date)
+                path = mlb_api.save_payload(payload, team_id, roster_type, on_date)
+                mlb_api.load_payload(conn, payload, team_id, roster_type, on_date, batch_id, path.name)
+            info["rows"] = len(team_ids)
+    return len(team_ids)
+
+
+ALL_MLB_TEAM_IDS = [
+    108,
+    109,
+    110,
+    111,
+    112,
+    113,
+    114,
+    115,
+    116,
+    117,
+    118,
+    119,
+    120,
+    121,
+    133,
+    134,
+    135,
+    136,
+    137,
+    138,
+    139,
+    140,
+    141,
+    142,
+    143,
+    144,
+    145,
+    146,
+    147,
+    158,
+]
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("legacy-migration")
+    p.add_argument("--batch-id")
+    p = sub.add_parser("vendor-register")
+    p.add_argument("--feed-date", default=date.today().isoformat())
+    p = sub.add_parser("mlb-rosters")
+    p.add_argument("--date", default=date.today().isoformat())
+    p.add_argument("--team-id", type=int, action="append", help="MLB team id; repeat for several (default: all 30)")
+    sub.add_parser("parity")
+    args = parser.parse_args(argv)
+
+    if args.command == "legacy-migration":
+        print(f"batch {legacy_migration(args.batch_id)} published")
+    elif args.command == "vendor-register":
+        print(f"{vendor_register(date.fromisoformat(args.feed_date)):,} register rows loaded")
+    elif args.command == "mlb-rosters":
+        teams = args.team_id or ALL_MLB_TEAM_IDS
+        print(f"{mlb_rosters(date.fromisoformat(args.date), teams)} rosters loaded")
+    elif args.command == "parity":
+        step_parity()
+        print("Report parity: all metrics match")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

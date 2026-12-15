@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "FLA"
+ ],
+ "rows": [
+  {
+   "franchiseId": "FLA",
+   "franchiseName": "Florida Marlins",
+   "isActive": true,
+   "mlbTeamId": 146,
+   "clubAbbrev": "MIA",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 0,
+   "pennants": 0
+  }
+ ]
+}

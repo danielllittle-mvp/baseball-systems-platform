@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pipelines:
+    name: Pipelines (Python units)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check bbdp scripts tests dags
+      # Migration, reconciliation, vendor feed, parity, and data quality unit tests.
+      - run: pytest -q
+
+  snowflake-sql:
+    name: Snowflake (SQL end to end, API live)
+    # Every SILVER and GOLD SQL file and every data quality check, run on Snowflake itself in a
+    # transient test database; then the API tests against published GOLD.  Needs repository
+    # secrets, so it runs on pushes to main, on same-repository pull requests, and on demand.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_CI_USER }}
+      SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_CI_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        if: env.SNOWFLAKE_ACCOUNT != ''
+        with: { python-version: "3.11", cache: pip }
+      - if: env.SNOWFLAKE_ACCOUNT != ''
+        run: pip install -r requirements-dev.txt
+      - if: env.SNOWFLAKE_ACCOUNT != ''
+        run: |
+          umask 077
+          printf '%s\n' "$SNOWFLAKE_PRIVATE_KEY" > "$RUNNER_TEMP/snowflake_key.p8"
+          echo "SNOWFLAKE_PRIVATE_KEY_PATH=$RUNNER_TEMP/snowflake_key.p8" >> "$GITHUB_ENV"
+      - if: env.SNOWFLAKE_ACCOUNT != ''
+        run: pytest -q tests/test_transforms_snowflake.py
+        env: { BBDP_SNOWFLAKE_TESTS: "1" }
+      - uses: actions/setup-node@v4
+        if: env.SNOWFLAKE_ACCOUNT != '' && vars.SNOWFLAKE_GOLD_PUBLISHED == 'true'
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/api/package-lock.json }
+      # Same API tests, live against published GOLD (set repository variable SNOWFLAKE_GOLD_PUBLISHED
+      # to true once the pipeline has published at least once).
+      - if: env.SNOWFLAKE_ACCOUNT != '' && vars.SNOWFLAKE_GOLD_PUBLISHED == 'true'
+        working-directory: app/api
+        run: npm ci && npm run test:snowflake
+        env:
+          SNOWFLAKE_APP_USER: ${{ secrets.SNOWFLAKE_CI_USER }}
+          SNOWFLAKE_APP_ROLE: BASEBALL_ENGINEER
+      - if: env.SNOWFLAKE_ACCOUNT == ''
+        run: echo "::notice::Snowflake secrets are not configured; Snowflake tests skipped."
+
+  dags:
+    name: Airflow DAG integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: |
+          pip install "apache-airflow==2.10.5" \
+            --constraint https://raw.githubusercontent.com/apache/airflow/constraints-2.10.5/constraints-3.11.txt
+          pip install -r requirements-dev.txt
+      - run: PYTHONPATH=.:dags pytest -q tests/test_dags.py
+        env: { AIRFLOW_HOME: /tmp/airflow }
+
+  api:
+    name: API (TypeScript, REST, GraphQL, assistant)
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: app/api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/api/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test   # REST, GraphQL, and assistant tests on recorded query results (no credentials)
+      - run: npm run build
+
+  web:
+    name: Web (React, TypeScript)
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: app/web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/web/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  images:
+    name: Container images
+    runs-on: ubuntu-latest
+    needs: [api, web]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t baseball-ops-api ./app/api
+      - run: docker build -t baseball-ops-web ./app/web

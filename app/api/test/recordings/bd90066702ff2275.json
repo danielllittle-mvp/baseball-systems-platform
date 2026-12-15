@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "BAL"
+ ],
+ "rows": [
+  {
+   "franchiseId": "BAL",
+   "franchiseName": "Baltimore Orioles",
+   "isActive": true,
+   "mlbTeamId": 110,
+   "clubAbbrev": "BAL",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 0,
+   "pennants": 0
+  }
+ ]
+}

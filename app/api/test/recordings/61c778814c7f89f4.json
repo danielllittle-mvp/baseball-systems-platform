@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "ANA"
+ ],
+ "rows": [
+  {
+   "franchiseId": "ANA",
+   "franchiseName": "Los Angeles Angels of Anaheim",
+   "isActive": true,
+   "mlbTeamId": 108,
+   "clubAbbrev": "LAA",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 0,
+   "pennants": 0
+  }
+ ]
+}

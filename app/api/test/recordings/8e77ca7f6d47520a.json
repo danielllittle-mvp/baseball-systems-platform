@@ -1,0 +1,12 @@
+{
+ "sql": "SELECT COUNT(*) AS N FROM GOLD.DIM_PLAYER WHERE LOWER(PLAYER_NAME) LIKE ? OR LOWER(PLAYER_ID) LIKE ?",
+ "binds": [
+  "%butler%",
+  "%butler%"
+ ],
+ "rows": [
+  {
+   "n": 1
+  }
+ ]
+}

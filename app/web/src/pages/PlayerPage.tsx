@@ -1,0 +1,151 @@
+import { useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { CareerChart, type SeriesPoint } from '../charts/CareerChart';
+import { ScoutingGrades } from '../charts/ScoutingGrades';
+import { DataTable } from '../components/DataTable';
+import { PlayerIds } from '../components/PlayerLinks';
+import { Badge, Card, ErrorState, Loading, Stat } from '../components/ui';
+import { api, type BattingSeason, type PitchingSeason } from '../lib/api';
+import { date, fixed, height, int, rate } from '../lib/format';
+import { useAsync } from '../lib/hooks';
+
+export function PlayerPage() {
+  const { playerId = '' } = useParams();
+  const state = useAsync(
+    async (signal) => {
+      const [detail, seasons] = await Promise.all([api.player(playerId, signal), api.playerSeasons(playerId, signal)]);
+      return { detail, seasons };
+    },
+    [playerId],
+  );
+  const isPitcher = state.data?.detail.profile.primaryPosition === 'P';
+  const [view, setView] = useState<'batting' | 'pitching' | null>(null);
+  const shown = view ?? (isPitcher ? 'pitching' : 'batting');
+
+  const battingPoints = useMemo<SeriesPoint[]>(
+    () => (state.data?.seasons.batting ?? []).map((s) => ({ season: s.season, bar: s.homeRuns, line: s.ops, volume: s.plateAppearances })),
+    [state.data],
+  );
+  const pitchingPoints = useMemo<SeriesPoint[]>(
+    () => (state.data?.seasons.pitching ?? []).map((s) => ({ season: s.season, bar: s.strikeouts, line: s.era, volume: s.inningsPitched })),
+    [state.data],
+  );
+
+  if (state.error) return <ErrorState error={state.error} />;
+  if (!state.data) return <Loading />;
+  const { profile: p, career, scouting } = state.data.detail;
+  const { batting, pitching } = state.data.seasons;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">{p.playerName}</h1>
+          <p className="text-sm text-slate-600">
+            {p.primaryPosition ?? '—'} · Bats {p.bats ?? '?'} / Throws {p.throws ?? '?'} · {height(p.heightIn)}, {p.weightLb ?? '—'} lb ·
+            Born {date(p.birthDate)}{p.birthCity ? `, ${p.birthCity}` : ''}{p.birthCountry ? `, ${p.birthCountry}` : ''}
+          </p>
+        </div>
+        {p.lastTeamId && p.lastSeason && (
+          <Link className="text-sm text-field underline" to={`/teams/${p.lastTeamId}/${p.lastSeason}`}>
+            {p.lastSeason} {p.lastTeamId} roster
+          </Link>
+        )}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Card title="Career">
+          <div className="grid grid-cols-2 gap-2">
+            {career.batting && (
+              <>
+                <Stat label="Seasons" value={`${career.batting.firstSeason}–${career.batting.lastSeason}`} />
+                <Stat label="Home runs" value={int(career.batting.homeRuns)} />
+                <Stat label="Hits" value={int(career.batting.hits)} />
+                <Stat label="AVG / SLG" value={`${rate(career.batting.battingAvg)} / ${rate(career.batting.sluggingPct)}`} />
+              </>
+            )}
+            {career.pitching && career.pitching.inningsPitched > 0 && (
+              <>
+                <Stat label="W–L" value={`${career.pitching.wins}–${career.pitching.losses}`} />
+                <Stat label="ERA" value={fixed(career.pitching.era)} />
+                <Stat label="Strikeouts" value={int(career.pitching.strikeouts)} />
+                <Stat label="Innings" value={fixed(career.pitching.inningsPitched, 1)} />
+              </>
+            )}
+          </div>
+        </Card>
+        <Card title="Identifiers across providers"><PlayerIds p={p} /></Card>
+        <Card title="Latest scouting report" actions={scouting?.isSynthetic && <Badge tone="amber">Synthetic data</Badge>}>
+          {scouting ? (
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between text-sm">
+                <span className="text-slate-600">{date(scouting.reportDate)} · {scouting.reportType} · {scouting.scoutId}</span>
+                <span>FV <span className="num text-lg font-semibold">{scouting.futureValue}</span></span>
+              </div>
+              <ScoutingGrades report={scouting} />
+              <p className="text-xs text-slate-500">{scouting.reportsOnFile} report(s) on file</p>
+            </div>
+          ) : <p className="text-sm text-slate-500">No reports on file.</p>}
+        </Card>
+      </div>
+
+      <Card
+        title="Season by season"
+        actions={
+          <div className="flex gap-1 text-sm">
+            {(['batting', 'pitching'] as const).map((v) => (
+              <button key={v} type="button" onClick={() => setView(v)}
+                disabled={(v === 'batting' ? batting : pitching).length === 0}
+                className={`rounded px-2 py-0.5 capitalize disabled:opacity-40 ${shown === v ? 'bg-field text-white' : 'border'}`}>
+                {v}
+              </button>
+            ))}
+          </div>
+        }
+      >
+        {shown === 'batting' ? (
+          <div className="space-y-4">
+            <CareerChart points={battingPoints} barLabel="Home runs" lineLabel="OPS" lineFormat={(v) => rate(v)} />
+            <DataTable<BattingSeason> dense rows={batting} rowKey={(r) => String(r.season)}
+              initialSort={{ key: 'season', dir: 'asc' }}
+              columns={[
+                { key: 'season', header: 'Year', value: (r) => r.season },
+                { key: 'teams', header: 'Team', value: (r) => r.teams },
+                { key: 'pa', header: 'PA', value: (r) => r.plateAppearances, align: 'right' },
+                { key: 'h', header: 'H', value: (r) => r.hits, align: 'right' },
+                { key: 'hr', header: 'HR', value: (r) => r.homeRuns, align: 'right' },
+                { key: 'rbi', header: 'RBI', value: (r) => r.rbi, align: 'right' },
+                { key: 'sb', header: 'SB', value: (r) => r.stolenBases, align: 'right' },
+                { key: 'bb', header: 'BB', value: (r) => r.walks, align: 'right' },
+                { key: 'so', header: 'SO', value: (r) => r.strikeouts, align: 'right' },
+                { key: 'avg', header: 'AVG', value: (r) => r.battingAvg, render: (r) => rate(r.battingAvg), align: 'right' },
+                { key: 'obp', header: 'OBP', value: (r) => r.onBasePct, render: (r) => rate(r.onBasePct), align: 'right' },
+                { key: 'slg', header: 'SLG', value: (r) => r.sluggingPct, render: (r) => rate(r.sluggingPct), align: 'right' },
+                { key: 'ops', header: 'OPS', value: (r) => r.ops, render: (r) => rate(r.ops), align: 'right' },
+              ]} />
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <CareerChart points={pitchingPoints} barLabel="Strikeouts" lineLabel="ERA" lineFormat={(v) => fixed(v)} invertLine />
+            <DataTable<PitchingSeason> dense rows={pitching} rowKey={(r) => String(r.season)}
+              initialSort={{ key: 'season', dir: 'asc' }}
+              columns={[
+                { key: 'season', header: 'Year', value: (r) => r.season },
+                { key: 'teams', header: 'Team', value: (r) => r.teams },
+                { key: 'wl', header: 'W–L', value: (r) => r.wins, render: (r) => `${r.wins}–${r.losses}`, align: 'right' },
+                { key: 'g', header: 'G', value: (r) => r.games, align: 'right' },
+                { key: 'gs', header: 'GS', value: (r) => r.gamesStarted, align: 'right' },
+                { key: 'sv', header: 'SV', value: (r) => r.saves, align: 'right' },
+                { key: 'ip', header: 'IP', value: (r) => r.inningsPitched, render: (r) => fixed(r.inningsPitched, 1), align: 'right' },
+                { key: 'so', header: 'SO', value: (r) => r.strikeouts, align: 'right' },
+                { key: 'bb', header: 'BB', value: (r) => r.walks, align: 'right' },
+                { key: 'era', header: 'ERA', value: (r) => r.era, render: (r) => fixed(r.era), align: 'right' },
+                { key: 'whip', header: 'WHIP', value: (r) => r.whip, render: (r) => fixed(r.whip), align: 'right' },
+                { key: 'k9', header: 'K/9', value: (r) => r.kPer9, render: (r) => fixed(r.kPer9, 1), align: 'right' },
+              ]} />
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}

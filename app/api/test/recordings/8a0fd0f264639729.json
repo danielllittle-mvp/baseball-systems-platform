@@ -1,0 +1,28 @@
+{
+ "sql": "SELECT * FROM GOLD.PLAYER_CAREER_BATTING WHERE PLAYER_ID = ?",
+ "binds": [
+  "hendegu01"
+ ],
+ "rows": [
+  {
+   "playerId": "hendegu01",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "seasons": 4,
+   "games": 497,
+   "plateAppearances": 2124,
+   "atBats": 1883,
+   "hits": 508,
+   "doubles": 101,
+   "triples": 22,
+   "homeRuns": 86,
+   "rbi": 260,
+   "stolenBases": 62,
+   "walks": 212,
+   "strikeouts": 489,
+   "battingAvg": 0.27,
+   "onBasePctApprox": 0.347,
+   "sluggingPct": 0.484
+  }
+ ]
+}

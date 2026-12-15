@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "ARI"
+ ],
+ "rows": [
+  {
+   "franchiseId": "ARI",
+   "franchiseName": "Arizona Diamondbacks",
+   "isActive": true,
+   "mlbTeamId": 109,
+   "clubAbbrev": "AZ",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 0,
+   "pennants": 1
+  }
+ ]
+}

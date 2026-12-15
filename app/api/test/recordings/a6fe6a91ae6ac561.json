@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "KCR"
+ ],
+ "rows": [
+  {
+   "franchiseId": "KCR",
+   "franchiseName": "Kansas City Royals",
+   "isActive": true,
+   "mlbTeamId": 118,
+   "clubAbbrev": "KC",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 0,
+   "pennants": 0
+  }
+ ]
+}

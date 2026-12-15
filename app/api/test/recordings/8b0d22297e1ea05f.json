@@ -1,0 +1,9 @@
+{
+ "sql": "SELECT 1 AS OK",
+ "binds": [],
+ "rows": [
+  {
+   "ok": 1
+  }
+ ]
+}

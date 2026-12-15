@@ -1,0 +1,7 @@
+{
+ "sql": "SELECT * FROM GOLD.PLAYER_SEASON_PITCHING WHERE PLAYER_ID = ? ORDER BY SEASON",
+ "binds": [
+  "hendegu01"
+ ],
+ "rows": []
+}

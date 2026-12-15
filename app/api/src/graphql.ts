@@ -1,0 +1,145 @@
+// GraphQL endpoint over the same repository as REST.  Nested fields resolve through
+// per-request DataLoaders, so a roster of 40 players costs one batched player query,
+// not 40 (the classic N+1 problem).
+import DataLoader from 'dataloader';
+import { createSchema, createYoga } from 'graphql-yoga';
+import type { Row } from './db/types.js';
+import type { Repository } from './repository.js';
+import { franchiseId, parse, playerId, schemas, season, teamId } from './validation.js';
+
+const typeDefs = /* GraphQL */ `
+  type Query {
+    seasons: [Int!]!
+    player(id: ID!): Player
+    searchPlayers(q: String!, limit: Int = 20, offset: Int = 0): PlayerSearch!
+    standings(season: Int!): [TeamSeason!]!
+    franchises: [Franchise!]!
+    franchise(id: ID!): Franchise
+    teamSeason(teamId: ID!, season: Int!): TeamSeason
+    battingLeaders(season: Int!, stat: String = "hr", minPa: Int = 502, limit: Int = 25): [Leader!]!
+    pitchingLeaders(season: Int!, stat: String = "era", minIp: Int = 162, limit: Int = 25): [Leader!]!
+  }
+
+  type PlayerSearch { total: Int!, players: [Player!]! }
+
+  """A player with identifiers reconciled across providers."""
+  type Player {
+    id: ID!
+    name: String!
+    primaryPosition: String
+    bats: String
+    throws: String
+    birthDate: String
+    debutDate: String
+    lastSeason: Int
+    ids: PlayerIds!
+    careerBatting: CareerBatting
+    careerPitching: CareerPitching
+    battingSeasons: [BattingSeason!]!
+    pitchingSeasons: [PitchingSeason!]!
+    scouting: ScoutingReport
+  }
+
+  type PlayerIds { club: ID!, mlbam: Int, fangraphs: Int, bbref: String, retro: String, matchMethod: String! }
+
+  type CareerBatting { seasons: Int!, games: Int!, hits: Int!, homeRuns: Int!, rbi: Int!, battingAvg: Float, sluggingPct: Float }
+  type CareerPitching { seasons: Int!, wins: Int!, losses: Int!, saves: Int!, inningsPitched: Float!, strikeouts: Int!, era: Float, whip: Float }
+
+  type BattingSeason {
+    season: Int!, teams: String!, plateAppearances: Int!, hits: Int!, homeRuns: Int!, rbi: Int!,
+    battingAvg: Float, onBasePct: Float, sluggingPct: Float, ops: Float
+  }
+  type PitchingSeason {
+    season: Int!, teams: String!, wins: Int!, losses: Int!, saves: Int!, inningsPitched: Float!, strikeouts: Int!,
+    era: Float, whip: Float, kPer9: Float
+  }
+
+  """Synthetic demonstration data on the 20-80 scouting scale."""
+  type ScoutingReport { reportDate: String!, role: String!, futureValue: Int!, hitGrade: Int, powerGrade: Int, armGrade: Int, isSynthetic: Boolean! }
+
+  type Franchise {
+    id: ID!, name: String!, mlbTeamId: Int, firstSeason: Int!, lastSeason: Int!, worldSeriesTitles: Int!, pennants: Int!
+    seasons: [TeamSeason!]!
+  }
+
+  type TeamSeason {
+    season: Int!, teamId: ID!, franchiseId: ID!, teamName: String!, leagueId: String!, divisionId: String,
+    wins: Int!, losses: Int!, winPct: Float!, runDifferential: Int!, pythagWins: Float!
+    roster: [RosterEntry!]!
+  }
+
+  type RosterEntry { player: Player!, primaryPosition: String, games: Int!, homeRuns: Int, era: Float }
+
+  type Leader { player: Player!, teams: String!, value: Float! }
+`;
+
+interface Ctx {
+  players: DataLoader<string, Row | null>;
+}
+
+const player = (r: Row) => ({ ...r, id: r.playerId, name: r.playerName });
+
+export function createGraphQL(repo: Repository) {
+  const resolvers = {
+    Query: {
+      seasons: () => repo.seasons(),
+      player: async (_: unknown, a: { id: string }, ctx: Ctx) => {
+        const row = await ctx.players.load(parse(playerId, a.id));
+        return row ? player(row) : null;
+      },
+      searchPlayers: async (_: unknown, a: unknown) => {
+        const result = await repo.searchPlayers(parse(schemas.playerSearch, a));
+        return { total: result.total, players: result.rows.map(player) };
+      },
+      standings: (_: unknown, a: { season: number }) => repo.standings(parse(season, a.season)),
+      franchises: async () => (await repo.activeFranchises()).map((f) => ({ ...f, id: f.franchiseId, name: f.franchiseName })),
+      franchise: async (_: unknown, a: { id: string }) => {
+        const f = await repo.franchise(parse(franchiseId, a.id));
+        return f ? { ...f.summary, id: f.summary.franchiseId, name: f.summary.franchiseName, seasonRows: f.seasons } : null;
+      },
+      teamSeason: async (_: unknown, a: { teamId: string; season: number }) => {
+        const rows = await repo.standings(parse(season, a.season));
+        return rows.find((t) => t.teamId === parse(teamId, a.teamId)) ?? null;
+      },
+      battingLeaders: (_: unknown, a: unknown) => repo.battingLeaders(parse(schemas.battingLeaders, a)),
+      pitchingLeaders: (_: unknown, a: unknown) => repo.pitchingLeaders(parse(schemas.pitchingLeaders, a)),
+    },
+    Player: {
+      ids: (p: Row) => ({
+        club: p.playerId, mlbam: p.mlbamId, fangraphs: p.fangraphsId, bbref: p.bbrefId, retro: p.retroId,
+        matchMethod: p.idMatchMethod,
+      }),
+      careerBatting: async (p: Row) => (await repo.player(String(p.playerId)))?.career.batting ?? null,
+      careerPitching: async (p: Row) => (await repo.player(String(p.playerId)))?.career.pitching ?? null,
+      battingSeasons: async (p: Row) => (await repo.playerSeasons(String(p.playerId))).batting,
+      pitchingSeasons: async (p: Row) => (await repo.playerSeasons(String(p.playerId))).pitching,
+      scouting: async (p: Row) => (await repo.player(String(p.playerId)))?.scouting ?? null,
+    },
+    Franchise: {
+      seasons: async (f: Row) => (f.seasonRows as Row[] | undefined) ?? (await repo.franchise(String(f.id)))?.seasons ?? [],
+    },
+    TeamSeason: {
+      roster: async (t: Row) => (await repo.roster(String(t.teamId), Number(t.season)))?.players ?? [],
+    },
+    RosterEntry: {
+      player: async (r: Row, _: unknown, ctx: Ctx) => player((await ctx.players.load(String(r.playerId))) ?? r),
+    },
+    Leader: {
+      player: async (r: Row, _: unknown, ctx: Ctx) => player((await ctx.players.load(String(r.playerId))) ?? r),
+    },
+  };
+
+  return createYoga<object, Ctx>({
+    schema: createSchema({ typeDefs, resolvers }),
+    graphqlEndpoint: '/api/graphql',
+    landingPage: false,
+    maskedErrors: true,
+    context: () => ({
+      players: new DataLoader<string, Row | null>(async (ids) => {
+        const rows = await repo.playersByIds(ids);
+        const byId = new Map(rows.map((r) => [String(r.playerId), r]));
+        return ids.map((id) => byId.get(id) ?? null);
+      }),
+    }),
+  });
+}

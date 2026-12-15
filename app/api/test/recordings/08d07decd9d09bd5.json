@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "SDP"
+ ],
+ "rows": [
+  {
+   "franchiseId": "SDP",
+   "franchiseName": "San Diego Padres",
+   "isActive": true,
+   "mlbTeamId": 135,
+   "clubAbbrev": "SD",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 0,
+   "pennants": 0
+  }
+ ]
+}

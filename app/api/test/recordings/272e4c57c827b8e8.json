@@ -1,0 +1,26 @@
+{
+ "sql": "SELECT * FROM GOLD.SCOUTING_LATEST WHERE PLAYER_ID = ?",
+ "binds": [
+  "hendegu01"
+ ],
+ "rows": [
+  {
+   "playerId": "hendegu01",
+   "reportId": "bbec813b75f4",
+   "reportDate": "2025-07-11",
+   "reportType": "PRO",
+   "scoutId": "SC-02",
+   "role": "POS",
+   "hitGrade": 60,
+   "powerGrade": 60,
+   "runGrade": 35,
+   "fieldGrade": 55,
+   "armGrade": 20,
+   "fastballGrade": null,
+   "commandGrade": null,
+   "futureValue": 50,
+   "reportsOnFile": 2,
+   "isSynthetic": true
+  }
+ ]
+}

@@ -1,0 +1,25 @@
+"""DAG integrity: runs in the CI job that installs Airflow; skipped elsewhere."""
+
+from pathlib import Path
+
+import pytest
+
+airflow = pytest.importorskip("airflow")
+
+DAGS_DIR = Path(__file__).resolve().parent.parent / "dags"
+
+
+def test_dags_import_without_errors():
+    from airflow.models import DagBag
+
+    bag = DagBag(dag_folder=str(DAGS_DIR), include_examples=False)
+    assert bag.import_errors == {}
+    assert {"legacy_migration_daily", "vendor_register_feed", "mlb_rosters_daily"} <= set(bag.dag_ids)
+
+
+def test_reconciliation_gates_the_build():
+    from airflow.models import DagBag
+
+    dag = DagBag(dag_folder=str(DAGS_DIR), include_examples=False).dags["legacy_migration_daily"]
+    assert dag.get_task("build_silver_gold").upstream_task_ids == {"reconcile"}
+    assert dag.get_task("reconcile").retries == 0

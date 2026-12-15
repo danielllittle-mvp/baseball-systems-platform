@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "TOR"
+ ],
+ "rows": [
+  {
+   "franchiseId": "TOR",
+   "franchiseName": "Toronto Blue Jays",
+   "isActive": true,
+   "mlbTeamId": 141,
+   "clubAbbrev": "TOR",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 0,
+   "pennants": 1
+  }
+ ]
+}

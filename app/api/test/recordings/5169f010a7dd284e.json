@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "BOS"
+ ],
+ "rows": [
+  {
+   "franchiseId": "BOS",
+   "franchiseName": "Boston Red Sox",
+   "isActive": true,
+   "mlbTeamId": 111,
+   "clubAbbrev": "BOS",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 0,
+   "pennants": 0
+  }
+ ]
+}

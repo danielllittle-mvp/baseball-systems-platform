@@ -1,0 +1,156 @@
+"""End-to-end SQL tests on Snowflake: load, SILVER, GOLD, and data quality on fixture data.
+
+The fixtures are real Lahman and Chadwick records for the 2022-2025 seasons.  Each run
+creates a transient, uniquely named database, applies the versioned migrations, loads
+BRONZE through the production PUT/COPY code, runs every SILVER and GOLD SQL file and
+every data quality check, and drops the database afterward.
+
+Opt in with BBDP_SNOWFLAKE_TESTS=1 and the usual SNOWFLAKE_* settings (CI uses
+repository secrets).  Skipped otherwise, so the rest of the suite needs no credentials.
+"""
+
+from __future__ import annotations
+
+import csv
+import gzip
+import os
+import uuid
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("BBDP_SNOWFLAKE_TESTS") != "1", reason="set BBDP_SNOWFLAKE_TESTS=1 to run against Snowflake"
+)
+
+FIXTURES = Path(__file__).parent / "fixtures"
+BATCH = "20261214T120000"
+FEED_DATE = date(2026, 12, 14)
+ENGINEER = {"role": "BASEBALL_ENGINEER", "warehouse": "BASEBALL_TRANSFORM_WH"}
+
+
+def write_extracts(out_dir: Path) -> dict:
+    """Write fixture tables in the same gzip CSV layout bbdp.extract produces from SQL Server."""
+    from bbdp.catalog import TABLES
+
+    manifest = {"batch_id": BATCH, "tables": {}}
+    for table in TABLES:
+        with (FIXTURES / "lahman" / table.csv_file).open(newline="", encoding="utf-8") as fh:
+            rows = [[row.get(c, "") for c in table.column_names] for row in csv.DictReader(fh)]
+        target = out_dir / f"{table.bronze_name}.csv.gz"
+        with gzip.open(target, "wt", newline="", encoding="utf-8") as fh:
+            writer = csv.writer(fh, quoting=csv.QUOTE_MINIMAL)
+            writer.writerow(table.column_names)
+            writer.writerows(rows)
+        manifest["tables"][table.bronze_name] = {"file": target.name, "rows": len(rows)}
+    return manifest
+
+
+@pytest.fixture(scope="module")
+def conn(tmp_path_factory):
+    from bbdp import load_bronze, migrate, transform, vendor_feed
+    from bbdp.connections import snowflake
+
+    database = f"BASEBALL_OPS_CI_{uuid.uuid4().hex[:8].upper()}"
+    with snowflake(**ENGINEER, database=None) as admin:
+        admin.cursor().execute(f"CREATE TRANSIENT DATABASE {database} DATA_RETENTION_TIME_IN_DAYS = 0")
+    try:
+        migrate.apply_up(dry_run=False, database=database)
+        extracts = tmp_path_factory.mktemp("extracts")
+        manifest = write_extracts(extracts)
+        with snowflake(**ENGINEER, database=database) as c:
+            load_bronze.load_all(c, extracts, BATCH, manifest)
+            vendor_feed.load_feed(c, FIXTURES / "chadwick" / "people.csv", FEED_DATE, BATCH)
+            transform.run_layer(c, "silver", BATCH)
+            transform.run_layer(c, "gold", BATCH, gold_schema="GOLD_STAGING")
+            yield c
+    finally:
+        with snowflake(**ENGINEER, database=None) as admin:
+            admin.cursor().execute(f"DROP DATABASE IF EXISTS {database}")
+
+
+def scalar(conn, sql, params=None):
+    cur = conn.cursor()
+    cur.execute(sql, params)
+    return cur.fetchone()[0]
+
+
+def test_every_gold_table_is_built(conn):
+    from bbdp import transform
+
+    cur = conn.cursor()
+    cur.execute("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'GOLD_STAGING'")
+    built = {r[0] for r in cur.fetchall()}
+    assert set(transform.gold_tables()) <= built
+
+
+def test_no_blocking_data_quality_failures(conn):
+    from bbdp import dq
+
+    results = dq.run_checks(conn, dq.load_checks(), {"batch_id": BATCH, "gold": "GOLD_STAGING"})
+    assert [(r.check.name, r.failing_rows) for r in results if r.blocks_publish] == []
+
+
+def test_bronze_loads_every_fixture_row(conn):
+    with (FIXTURES / "lahman" / "Batting.csv").open(newline="", encoding="utf-8") as fh:
+        expected = sum(1 for _ in csv.DictReader(fh))
+    assert scalar(conn, "SELECT COUNT(*) FROM BRONZE.LAHMAN_BATTING WHERE _BATCH_ID = %s", (BATCH,)) == expected
+
+
+def test_silver_row_counts_match_bronze(conn):
+    assert scalar(conn, "SELECT COUNT(*) FROM SILVER.BATTING") == scalar(
+        conn, "SELECT COUNT(*) FROM BRONZE.LAHMAN_BATTING"
+    )
+    assert scalar(conn, "SELECT COUNT(*) FROM SILVER.PEOPLE") == scalar(
+        conn, "SELECT COUNT(*) FROM BRONZE.LAHMAN_PEOPLE"
+    )
+
+
+def test_team_id_changes_but_franchise_is_stable(conn):
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT FRANCHISE_ID FROM GOLD_STAGING.TEAM_SEASON_SUMMARY "
+        "GROUP BY FRANCHISE_ID HAVING COUNT(DISTINCT TEAM_ID) > 1"
+    )
+    changed = [r[0] for r in cur.fetchall()]
+    assert changed, "fixtures should include at least one team id change"
+    for franchise in changed:
+        cur.execute(
+            "SELECT DISTINCT MLB_TEAM_ID FROM GOLD_STAGING.TEAM_SEASON_SUMMARY WHERE FRANCHISE_ID = %s", (franchise,)
+        )
+        ids = cur.fetchall()
+        assert len(ids) == 1 and ids[0][0] is not None
+
+
+def test_player_ids_reconciled_across_providers(conn):
+    cur = conn.cursor()
+    cur.execute("SELECT MLBAM_ID, BBREF_ID, ID_MATCH_METHOD FROM GOLD_STAGING.DIM_PLAYER WHERE PLAYER_ID = 'hendegu01'")
+    assert tuple(cur.fetchone()) == (683002, "hendegu01", "BBREF_AND_RETRO")
+    assert scalar(conn, "SELECT COUNT(*) FROM SILVER.PLAYER_ID_XREF WHERE MLBAM_ID IS NOT NULL") > 2000
+
+
+def test_season_batting_combines_stints(conn):
+    assert scalar(conn, "SELECT COUNT(*) FROM GOLD_STAGING.PLAYER_SEASON_BATTING WHERE STINTS > 1") > 0
+    assert scalar(conn, "SELECT SUM(HITS) FROM GOLD_STAGING.PLAYER_SEASON_BATTING") == scalar(
+        conn, "SELECT SUM(H) FROM SILVER.BATTING"
+    )
+
+
+def test_rate_stats_follow_definitions(conn):
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT AT_BATS, HITS, BATTING_AVG FROM GOLD_STAGING.PLAYER_SEASON_BATTING "
+        "WHERE PLAYER_ID = 'judgeaa01' AND SEASON = 2024"
+    )
+    at_bats, hits, avg = cur.fetchone()
+    assert float(avg) == pytest.approx(round(hits / at_bats, 3))
+
+
+def test_roster_has_one_primary_position(conn):
+    dupes = scalar(
+        conn,
+        """SELECT COUNT(*) FROM (SELECT SEASON, TEAM_ID, PLAYER_ID FROM GOLD_STAGING.TEAM_ROSTERS
+                                 GROUP BY 1, 2, 3 HAVING COUNT(*) > 1)""",
+    )
+    assert dupes == 0

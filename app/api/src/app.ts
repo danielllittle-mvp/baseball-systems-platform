@@ -1,0 +1,136 @@
+import cors from 'cors';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import helmet from 'helmet';
+import { askAssistant } from './assistant/assistant.js';
+import type { Cache } from './cache.js';
+import type { DataSource } from './db/types.js';
+import { createGraphQL } from './graphql.js';
+import { BATTING_STATS, PITCHING_STATS, createRepository } from './repository.js';
+import { HttpError, franchiseId, parse, playerId, schemas, season, teamId } from './validation.js';
+
+type Handler = (req: Request, res: Response) => Promise<void> | void;
+const route = (fn: Handler) => (req: Request, res: Response, next: NextFunction) =>
+  Promise.resolve(fn(req, res)).catch(next);
+const notFound = (what: string) => new HttpError(404, `${what} not found`);
+
+export interface AppOptions {
+  db: DataSource;
+  cache: Cache;
+  corsOrigins?: string[];
+  homeFranchiseId?: string | null;
+  /** Anthropic client; when absent the assistant endpoint reports that it is disabled. */
+  assistant?: { client: Parameters<typeof askAssistant>[0]; model: string } | null;
+  logger?: Pick<Console, 'info' | 'error'> | Record<string, never>;
+}
+
+export function createApp({ db, cache, corsOrigins = [], homeFranchiseId = null, assistant = null, logger = console }: AppOptions) {
+  const repo = createRepository(db, cache);
+  const log = logger as Partial<Pick<Console, 'info' | 'error'>>;
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(helmet({ contentSecurityPolicy: false })); // API only; the web app sets its own CSP
+  app.use(cors({ origin: corsOrigins }));
+  app.use(express.json({ limit: '10kb' }));
+  app.use('/api', rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: 'draft-7', legacyHeaders: false }));
+  app.use((req, res, next) => {
+    const started = process.hrtime.bigint();
+    res.on('finish', () => {
+      const ms = Number(process.hrtime.bigint() - started) / 1e6;
+      log.info?.(JSON.stringify({ method: req.method, path: req.originalUrl, status: res.statusCode, ms }));
+    });
+    next();
+  });
+
+  app.get('/api/health', route(async (_req, res) => {
+    await db.query('SELECT 1 AS OK');
+    res.json({ status: 'ok', dataSource: db.name });
+  }));
+
+  // Runtime configuration for the web app: the optional default club and enabled features.
+  app.get('/api/config', route(async (_req, res) => {
+    const franchises = await repo.activeFranchises();
+    const valid = franchises.some((f) => f.franchiseId === homeFranchiseId);
+    res.json({ homeFranchiseId: valid ? homeFranchiseId : null, assistantEnabled: Boolean(assistant) });
+  }));
+
+  app.get('/api/seasons', route(async (_req, res) => { res.json(await repo.seasons()); }));
+  app.get('/api/franchises', route(async (_req, res) => { res.json(await repo.activeFranchises()); }));
+
+  app.get('/api/players', route(async (req, res) => {
+    res.json(await repo.searchPlayers(parse(schemas.playerSearch, req.query)));
+  }));
+
+  app.get('/api/players/:playerId', route(async (req, res) => {
+    const player = await repo.player(parse(playerId, req.params.playerId));
+    if (!player) throw notFound('Player');
+    res.json(player);
+  }));
+
+  app.get('/api/players/:playerId/seasons', route(async (req, res) => {
+    res.json(await repo.playerSeasons(parse(playerId, req.params.playerId)));
+  }));
+
+  app.get('/api/standings/:season', route(async (req, res) => {
+    res.json(await repo.standings(parse(season, req.params.season)));
+  }));
+
+  app.get('/api/franchises/:franchiseId', route(async (req, res) => {
+    const franchise = await repo.franchise(parse(franchiseId, req.params.franchiseId));
+    if (!franchise) throw notFound('Franchise');
+    res.json(franchise);
+  }));
+
+  app.get('/api/franchises/:franchiseId/current-roster', route(async (req, res) => {
+    res.json(await repo.currentRoster(parse(franchiseId, req.params.franchiseId)));
+  }));
+
+  app.get('/api/teams/:teamId/:season/roster', route(async (req, res) => {
+    const roster = await repo.roster(parse(teamId, req.params.teamId), parse(season, req.params.season));
+    if (!roster) throw notFound('Team season');
+    res.json(roster);
+  }));
+
+  app.get('/api/leaders/batting', route(async (req, res) => {
+    const params = parse(schemas.battingLeaders, req.query);
+    res.json({ ...params, label: BATTING_STATS[params.stat].label, rows: await repo.battingLeaders(params) });
+  }));
+
+  app.get('/api/leaders/pitching', route(async (req, res) => {
+    const params = parse(schemas.pitchingLeaders, req.query);
+    res.json({ ...params, label: PITCHING_STATS[params.stat].label, rows: await repo.pitchingLeaders(params) });
+  }));
+
+  app.get('/api/ops/summary', route(async (_req, res) => { res.json(await repo.opsSummary()); }));
+
+  app.get('/api/ops/id-exceptions', route(async (req, res) => {
+    res.json(await repo.idExceptions(parse(schemas.page, req.query)));
+  }));
+
+  // AI assistant: stricter rate limit, because each question costs model tokens.
+  app.post(
+    '/api/assistant',
+    rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: 'draft-7', legacyHeaders: false }),
+    route(async (req, res) => {
+      if (!assistant) throw new HttpError(503, 'The assistant is not configured (set ANTHROPIC_API_KEY).');
+      const { question } = parse(schemas.assistant, req.body);
+      res.json(await askAssistant(assistant.client, assistant.model, repo, question));
+    }),
+  );
+
+  const yoga = createGraphQL(repo);
+  app.use(yoga.graphqlEndpoint, yoga);
+
+  app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
+
+  app.use((err: Error & { status?: number; details?: string[] }, req: Request, res: Response, _next: NextFunction) => {
+    const status = err.status ?? 500;
+    if (status >= 500) log.error?.(JSON.stringify({ path: req.originalUrl, error: err.message }));
+    res.status(status).json({
+      error: status >= 500 && status !== 503 ? 'Internal server error' : err.message,
+      ...(err.details ? { details: err.details } : {}),
+    });
+  });
+
+  return app;
+}

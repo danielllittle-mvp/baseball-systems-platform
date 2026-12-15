@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "NYM"
+ ],
+ "rows": [
+  {
+   "franchiseId": "NYM",
+   "franchiseName": "New York Mets",
+   "isActive": true,
+   "mlbTeamId": 121,
+   "clubAbbrev": "NYM",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 0,
+   "pennants": 0
+  }
+ ]
+}

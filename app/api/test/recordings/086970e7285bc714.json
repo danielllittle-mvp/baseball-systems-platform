@@ -1,0 +1,35 @@
+{
+ "sql": "SELECT * FROM GOLD.TEAM_SEASON_SUMMARY WHERE TEAM_ID = ? AND SEASON = ?",
+ "binds": [
+  "CLE",
+  2025
+ ],
+ "rows": [
+  {
+   "season": 2025,
+   "teamId": "CLE",
+   "franchiseId": "CLE",
+   "franchiseName": "Cleveland Indians",
+   "mlbTeamId": 114,
+   "teamName": "Cleveland Guardians",
+   "leagueId": "AL",
+   "divisionId": "C",
+   "divisionRank": 1,
+   "parkName": "Progressive Field",
+   "wins": 88,
+   "losses": 74,
+   "winPct": 0.543,
+   "runsScored": 643,
+   "runsAllowed": 649,
+   "runDifferential": -6,
+   "pythagWins": 80.3,
+   "homeRuns": 168,
+   "era": 3.7,
+   "attendance": 2051360,
+   "wonDivision": true,
+   "wonWildCard": false,
+   "wonPennant": false,
+   "wonWorldSeries": false
+  }
+ ]
+}

@@ -1,0 +1,161 @@
+// Typed client for the baseball-ops API.  Field names mirror the GOLD tables in camelCase.
+
+export interface PlayerSummary {
+  playerId: string;
+  playerName: string;
+  primaryPosition: string | null;
+  bats: string | null;
+  throws: string | null;
+  debutDate: string | null;
+  lastSeason: number | null;
+  lastTeamId: string | null;
+  lastFranchiseId: string | null;
+  mlbamId: number | null;
+}
+
+export interface PlayerProfile extends PlayerSummary {
+  nameGiven: string | null;
+  birthDate: string | null;
+  birthCity: string | null;
+  birthState: string | null;
+  birthCountry: string | null;
+  heightIn: number | null;
+  weightLb: number | null;
+  finalGameDate: string | null;
+  fangraphsId: number | null;
+  bbrefId: string | null;
+  retroId: string | null;
+  idMatchMethod: string;
+  idBirthYearAgrees: boolean | null;
+}
+
+export interface CareerBatting {
+  firstSeason: number; lastSeason: number; seasons: number; games: number; plateAppearances: number;
+  hits: number; homeRuns: number; rbi: number; stolenBases: number; battingAvg: number | null; sluggingPct: number | null;
+}
+
+export interface CareerPitching {
+  firstSeason: number; lastSeason: number; seasons: number; wins: number; losses: number; saves: number;
+  inningsPitched: number; strikeouts: number; era: number | null; whip: number | null;
+}
+
+export interface ScoutingReport {
+  reportDate: string; reportType: string; scoutId: string; role: 'P' | 'POS';
+  hitGrade: number | null; powerGrade: number | null; runGrade: number | null; fieldGrade: number | null;
+  armGrade: number | null; fastballGrade: number | null; commandGrade: number | null; futureValue: number;
+  reportsOnFile: number; isSynthetic: boolean;
+}
+
+export interface PlayerDetail {
+  profile: PlayerProfile;
+  career: { batting: CareerBatting | null; pitching: CareerPitching | null };
+  scouting: ScoutingReport | null;
+}
+
+export interface BattingSeason {
+  season: number; teams: string; plateAppearances: number; atBats: number; hits: number; doubles: number;
+  triples: number; homeRuns: number; rbi: number; stolenBases: number; walks: number; strikeouts: number;
+  battingAvg: number | null; onBasePct: number | null; sluggingPct: number | null; ops: number | null;
+}
+
+export interface PitchingSeason {
+  season: number; teams: string; wins: number; losses: number; games: number; gamesStarted: number; saves: number;
+  inningsPitched: number; strikeouts: number; walks: number; era: number | null; whip: number | null;
+  kPer9: number | null;
+}
+
+export interface TeamSeason {
+  season: number; teamId: string; franchiseId: string; franchiseName: string | null; mlbTeamId: number | null;
+  teamName: string; leagueId: string; divisionId: string | null; divisionRank: number | null; parkName: string | null;
+  wins: number; losses: number; winPct: number; runsScored: number; runsAllowed: number; runDifferential: number;
+  pythagWins: number; attendance: number | null; wonDivision: boolean; wonWildCard: boolean; wonPennant: boolean;
+  wonWorldSeries: boolean;
+}
+
+export interface Franchise {
+  summary: { franchiseId: string; franchiseName: string; firstSeason: number; lastSeason: number;
+    worldSeriesTitles: number; pennants: number; mlbTeamId: number | null };
+  seasons: TeamSeason[];
+}
+
+export interface RosterPlayer {
+  playerId: string; playerName: string; primaryPosition: string | null; games: number; gamesStarted: number;
+  atBats: number | null; hits: number | null; homeRuns: number | null; rbi: number | null; battingAvg: number | null;
+  inningsPitched: number | null; era: number | null; pitchingStrikeouts: number | null; saves: number | null;
+  bats: string | null; throws: string | null; mlbamId: number | null; futureValue: number | null;
+}
+
+export interface Roster {
+  team: TeamSeason;
+  players: RosterPlayer[];
+  hrLeaders: { playerId: string; playerName: string; homeRuns: number; hrRank: number }[];
+}
+
+export interface LeaderRow {
+  playerId: string; playerName: string; teams: string; value: number; [stat: string]: string | number | null;
+}
+
+export interface Leaders { season: number; stat: string; label: string; rows: LeaderRow[] }
+
+export interface OpsSummary {
+  freshness: { tableName: string; rowCount: number; lastRefreshedAt: string; sourceBatchId: string }[];
+  runs: { runId: string; pipeline: string; batchId: string | null; triggeredBy: string; startedAt: string;
+    finishedAt: string | null; status: string; message: string | null }[];
+  dataQuality: { checkName: string; layer: string; tableName: string; severity: 'ERROR' | 'WARN';
+    failingRows: number; threshold: number; status: 'PASS' | 'FAIL'; description: string }[];
+  reconciliation: { tableName: string; batchId: string; checks: number; mismatches: number; checkedAt: string }[];
+  feeds: { feed: string; feedDate: string; rowCount: number | null; status: string; message: string }[];
+  idExceptions: { exceptionReason: string; players: number }[];
+}
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(`/api${path}`, { signal });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, body.error ?? res.statusText);
+  }
+  return res.json() as Promise<T>;
+}
+
+export interface FranchiseSummary {
+  franchiseId: string; franchiseName: string; clubAbbrev: string | null; mlbTeamId: number | null;
+  firstSeason: number; lastSeason: number; worldSeriesTitles: number; pennants: number;
+}
+
+export interface AppConfig { homeFranchiseId: string | null; assistantEnabled: boolean }
+
+export interface AssistantAnswer { answer: string; toolCalls: { name: string; input: unknown; ok: boolean }[] }
+
+export const api = {
+  config: (s?: AbortSignal) => get<AppConfig>('/config', s),
+  franchises: (s?: AbortSignal) => get<FranchiseSummary[]>('/franchises', s),
+  ask: async (question: string): Promise<AssistantAnswer> => {
+    const res = await fetch('/api/assistant', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(res.status, body.error ?? res.statusText);
+    return body as AssistantAnswer;
+  },
+  seasons: (s?: AbortSignal) => get<number[]>('/seasons', s),
+  searchPlayers: (q: string, offset = 0, s?: AbortSignal) =>
+    get<{ rows: PlayerSummary[]; total: number; limit: number; offset: number }>(
+      `/players?q=${encodeURIComponent(q)}&limit=20&offset=${offset}`, s),
+  player: (id: string, s?: AbortSignal) => get<PlayerDetail>(`/players/${encodeURIComponent(id)}`, s),
+  playerSeasons: (id: string, s?: AbortSignal) =>
+    get<{ batting: BattingSeason[]; pitching: PitchingSeason[] }>(`/players/${encodeURIComponent(id)}/seasons`, s),
+  standings: (season: number, s?: AbortSignal) => get<TeamSeason[]>(`/standings/${season}`, s),
+  franchise: (id: string, s?: AbortSignal) => get<Franchise>(`/franchises/${id}`, s),
+  roster: (teamId: string, season: number, s?: AbortSignal) => get<Roster>(`/teams/${teamId}/${season}/roster`, s),
+  battingLeaders: (season: number, stat: string, minPa: number, s?: AbortSignal) =>
+    get<Leaders>(`/leaders/batting?season=${season}&stat=${stat}&minPa=${minPa}`, s),
+  pitchingLeaders: (season: number, stat: string, minIp: number, s?: AbortSignal) =>
+    get<Leaders>(`/leaders/pitching?season=${season}&stat=${stat}&minIp=${minIp}`, s),
+  opsSummary: (s?: AbortSignal) => get<OpsSummary>('/ops/summary', s),
+};

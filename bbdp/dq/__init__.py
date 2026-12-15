@@ -1,0 +1,84 @@
+"""Data quality checks defined in checks.yml and executed as plain SQL."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+CHECKS_FILE = Path(__file__).with_name("checks.yml")
+
+
+@dataclass(frozen=True)
+class DQCheck:
+    name: str
+    layer: str
+    table: str
+    severity: str
+    sql: str
+    description: str = ""
+    threshold: int = 0
+
+    def render(self, variables: dict[str, str]) -> str:
+        sql = self.sql
+        for key, value in variables.items():
+            sql = sql.replace("{{" + key + "}}", value)
+        return sql
+
+
+@dataclass(frozen=True)
+class DQResult:
+    check: DQCheck
+    failing_rows: int
+
+    @property
+    def passed(self) -> bool:
+        return self.failing_rows <= self.check.threshold
+
+    @property
+    def blocks_publish(self) -> bool:
+        return not self.passed and self.check.severity == "ERROR"
+
+
+def load_checks(path: Path = CHECKS_FILE, layers: set[str] | None = None) -> list[DQCheck]:
+    raw = yaml.safe_load(path.read_text())["checks"]
+    checks = [DQCheck(**{k: v for k, v in item.items()}) for item in raw]
+    names = [c.name for c in checks]
+    if len(names) != len(set(names)):
+        raise ValueError("Duplicate data quality check names")
+    for c in checks:
+        if c.severity not in {"ERROR", "WARN"}:
+            raise ValueError(f"{c.name}: severity must be ERROR or WARN")
+    return [c for c in checks if layers is None or c.layer in layers]
+
+
+def run_checks(conn, checks: list[DQCheck], variables: dict[str, str]) -> list[DQResult]:
+    cur = conn.cursor()
+    results = []
+    for check in checks:
+        cur.execute(check.render(variables))
+        failing = int(cur.fetchone()[0] or 0)
+        results.append(DQResult(check, failing))
+    return results
+
+
+def record_results(conn, run_id: str, results: list[DQResult]) -> None:
+    cur = conn.cursor()
+    for r in results:
+        cur.execute(
+            "INSERT INTO OPS.DQ_RESULTS (RUN_ID, CHECK_NAME, LAYER, TABLE_NAME, SEVERITY, FAILING_ROWS, "
+            "THRESHOLD, STATUS, DESCRIPTION, CHECKED_AT) "
+            "SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ",
+            (
+                run_id,
+                r.check.name,
+                r.check.layer,
+                r.check.table,
+                r.check.severity,
+                r.failing_rows,
+                r.check.threshold,
+                "PASS" if r.passed else "FAIL",
+                r.check.description,
+            ),
+        )

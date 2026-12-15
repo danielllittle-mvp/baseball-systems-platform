@@ -1,0 +1,19 @@
+{
+ "sql": "SELECT * FROM GOLD.FRANCHISES WHERE FRANCHISE_ID = ?",
+ "binds": [
+  "CHW"
+ ],
+ "rows": [
+  {
+   "franchiseId": "CHW",
+   "franchiseName": "Chicago White Sox",
+   "isActive": true,
+   "mlbTeamId": 145,
+   "clubAbbrev": "CWS",
+   "firstSeason": 2022,
+   "lastSeason": 2025,
+   "worldSeriesTitles": 0,
+   "pennants": 0
+  }
+ ]
+}

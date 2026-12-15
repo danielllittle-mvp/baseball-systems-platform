@@ -184,6 +184,23 @@ async function graphql<T>(query: string, variables: Record<string, unknown>, sig
   return body.data as T;
 }
 
+/**
+ * A GraphQL query whose top-level fields may fail independently (a list of players, one field
+ * each).  Returns the data with the top-level fields that failed, instead of failing the whole
+ * query; throws only when nothing came back.
+ */
+async function graphqlPartial<T>(query: string, variables: Record<string, unknown>, signal?: AbortSignal):
+  Promise<{ data: T; failed: Set<string> }> {
+  const res = await fetch('/api/graphql', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables }), signal,
+  });
+  noteRelease(res);
+  const body = await res.json().catch(() => ({}));
+  const errors = (body.errors ?? []) as { message?: string; path?: (string | number)[] }[];
+  if (!res.ok || !body.data) throw new ApiError(res.status, errors[0]?.message ?? body.error ?? res.statusText);
+  return { data: body.data as T, failed: new Set(errors.map((e) => String(e.path?.[0] ?? ''))) };
+}
+
 export interface FranchiseSummary {
   franchiseId: string; franchiseName: string; clubAbbrev: string | null; mlbTeamId: number | null;
   firstSeason: number; lastSeason: number; worldSeriesTitles: number; pennants: number;
@@ -205,6 +222,12 @@ export interface WatchlistPlayer {
   id: string; name: string; primaryPosition: string | null; lastTeamId: string | null; lastSeason: number | null;
   battingSeasons: { season: number; plateAppearances: number | null; ops: number | null }[];
   pitchingSeasons: { season: number; ipOuts: number | null; era: number | null }[];
+}
+
+export interface WatchlistResult {
+  players: (WatchlistPlayer | null)[];
+  /** True where the player could not be loaded (as opposed to no longer being published). */
+  unavailable: boolean[];
 }
 
 export interface AssistantAnswer { answer: string; toolCalls: { name: string; input: unknown; ok: boolean }[] }
@@ -235,16 +258,23 @@ export const api = {
       `query Compare($a: ID!, $b: ID!) { a: player(id: $a) { ...Side } b: player(id: $b) { ...Side } }
        fragment Side on Player { id name primaryPosition bats throws birthDate }`, { a, b }, s),
   /** The watchlist's players in one request, with only the fields the list shows (never scouting). */
-  watchlistPlayers: async (ids: string[], s?: AbortSignal): Promise<(WatchlistPlayer | null)[]> => {
-    if (ids.length === 0) return [];
+  /**
+   * The watchlist's players in list order, in one query.  A player that could not be loaded is
+   * marked unavailable, and the others are still returned; null means the player is no longer
+   * in the published data.
+   */
+  watchlistPlayers: async (ids: string[], s?: AbortSignal): Promise<WatchlistResult> => {
+    if (ids.length === 0) return { players: [], unavailable: [] };
     const params = ids.map((_, i) => `$p${i}: ID!`).join(', ');
     const fields = ids.map((_, i) => `p${i}: player(id: $p${i}) { ...W }`).join(' ');
-    const data = await graphql<Record<string, WatchlistPlayer | null>>(
+    const { data, failed } = await graphqlPartial<Record<string, WatchlistPlayer | null>>(
       `query Watchlist(${params}) { ${fields} }
        fragment W on Player { id name primaryPosition lastTeamId lastSeason
          battingSeasons { season plateAppearances ops } pitchingSeasons { season ipOuts era } }`,
       Object.fromEntries(ids.map((id, i) => [`p${i}`, id])), s);
-    return ids.map((_, i) => data[`p${i}`] ?? null);
+    const unavailable = ids.map((_, i) => failed.has(`p${i}`));
+    if (unavailable.length > 0 && unavailable.every(Boolean)) throw new ApiError(200, 'The watchlist could not be loaded.');
+    return { players: ids.map((_, i) => (failed.has(`p${i}`) ? null : data[`p${i}`] ?? null)), unavailable };
   },
   standings: (season: number, s?: AbortSignal) => get<TeamSeason[]>(`/standings/${season}`, s),
   franchise: (id: string, s?: AbortSignal) => get<Franchise>(`/franchises/${id}`, s),

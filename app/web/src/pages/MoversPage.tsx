@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { DataTable, type Column } from '../components/DataTable';
+import { SavedViewsBar } from '../components/SavedViewsBar';
 import { Card, ErrorState, Loading, Select } from '../components/ui';
 import { WatchStar } from '../components/WatchStar';
 import { ApiError, api, type MoverRow } from '../lib/api';
@@ -69,9 +70,12 @@ export function MoversPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Performance movers</h1>
-        <p className="text-sm text-slate-600">The largest changes from one season to the next, to find emerging and declining players.</p>
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Performance movers</h1>
+          <p className="text-sm text-slate-600">The largest changes from one season to the next, to find emerging and declining players.</p>
+        </div>
+        <SavedViewsBar page="movers" current={{ side, season: String(season), stat: metric.value, direction, min: String(min) }} />
       </div>
       <div className="flex flex-wrap items-center gap-4">
         <div className="flex gap-1 text-sm">

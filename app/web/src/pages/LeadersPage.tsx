@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { SavedViewsBar } from '../components/SavedViewsBar';
 import { DataTable, type Column } from '../components/DataTable';
 import { Card, ErrorState, Loading, Select } from '../components/ui';
 import { WatchStar } from '../components/WatchStar';
@@ -106,7 +107,10 @@ export function LeadersPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-semibold text-slate-900">Leaderboards</h1>
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <h1 className="text-2xl font-semibold text-slate-900">Leaderboards</h1>
+        <SavedViewsBar page="leaders" current={{ season: String(season), side, stat, min: String(qualifier), view }} />
+      </div>
       <div className="flex flex-wrap items-center gap-4">
         <div className="flex gap-1 text-sm">
           {(['batting', 'pitching'] as const).map((s) => (

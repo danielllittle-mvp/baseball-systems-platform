@@ -128,6 +128,33 @@ test('the pitching view shows pitching metrics for the same season', async () =>
   expect(screen.getByRole('rowheader', { name: /Al Alpha/ })).toHaveTextContent('did not pitch in 2025');
 });
 
+test('playing time sits beside the statistics, and a small sample is flagged on screen and in the file', async () => {
+  localStorage.setItem(storageKey(user), '["alpha01","bravo01"]');
+  app();
+  const bravo = (await screen.findByRole('rowheader', { name: /Bo Bravo/ })).closest('tr')!;
+  const flag = within(bravo).getByText('Small sample');                     // 2 PA in 2025
+  expect(flag.closest('[title]')).toHaveAttribute('title', expect.stringMatching(/Fewer than 100 plate appearances/));
+  expect(cells(bravo)[4]).toBe('2');                                         // PA shown beside the rates
+  const alpha = screen.getByRole('rowheader', { name: /Al Alpha/ });
+  expect(within(alpha).queryByText('Small sample')).toBeNull();             // 651 PA
+  expect(screen.getByText(/marks fewer than 100 plate appearances/)).toBeInTheDocument();
+});
+
+test('in the pitching view a small sample means fewer than 20 innings', async () => {
+  PLAYERS.delta01 = { id: 'delta01', name: 'Di Delta', primaryPosition: 'P', lastTeamId: 'SEA', lastSeason: 2025,
+    battingSeasons: [], pitchingSeasons: [pit(2025, 'SEA', 59, 1.83)] };
+  try {
+    localStorage.setItem(storageKey(user), '["bravo01","delta01"]');
+    app('/watchlist?view=pitching');
+    const delta = (await screen.findByRole('rowheader', { name: /Di Delta/ })).closest('tr')!;
+    expect(cells(delta)[4]).toBe('19.2');
+    expect(within(delta).getByText('Small sample').closest('[title]')).toHaveAttribute('title', expect.stringMatching(/Fewer than 20 innings/));
+    expect(within(screen.getByRole('rowheader', { name: /Bo Bravo/ })).queryByText('Small sample')).toBeNull(); // 180 innings
+  } finally {
+    delete PLAYERS.delta01;
+  }
+});
+
 test('two selected players open the comparison', async () => {
   localStorage.setItem(storageKey(user), '["alpha01","bravo01","cyc01"]');
   app();

@@ -3,6 +3,7 @@
  * same comparable metrics, so a shortlist compares like with like.
  */
 import type { WatchlistPlayer } from './api';
+import { SMALL_SAMPLE } from './changes';
 import { fixed, innings, int, rate } from './format';
 
 export type WatchView = 'batting' | 'pitching';
@@ -45,6 +46,21 @@ export function seasonLine(p: WatchlistPlayer, season: number, view: WatchView) 
   const rows: (WatchBatting | WatchPitching)[] = view === 'batting' ? p.battingSeasons : p.pitchingSeasons;
   return rows.find((s) => s.season === season && played(view)(s)) ?? null;
 }
+
+/**
+ * True when a season line is below the small-sample workload (fewer than 100 PA, or fewer than
+ * 60 outs recorded), so its rate statistics should be read with care.
+ */
+export function isSmallSample(line: WatchBatting | WatchPitching, view: WatchView): boolean {
+  return view === 'batting'
+    ? ((line as WatchBatting).plateAppearances ?? 0) < SMALL_SAMPLE.plateAppearances
+    : ((line as WatchPitching).ipOuts ?? 0) < SMALL_SAMPLE.ipOuts;
+}
+
+/** The small-sample explanation shown with the flag. */
+export const smallSampleTitle = (view: WatchView) => (view === 'batting'
+  ? `Fewer than ${SMALL_SAMPLE.plateAppearances} plate appearances: rate statistics can swing widely.`
+  : `Fewer than ${SMALL_SAMPLE.ipOuts / 3} innings: rate statistics can swing widely.`);
 
 /** Seasons in which at least one listed player batted (or pitched), newest first. */
 export function watchlistSeasons(players: (WatchlistPlayer | null)[], view: WatchView): number[] {

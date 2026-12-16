@@ -118,3 +118,13 @@ A Movers page (`/movers`) lists the players whose performance changed most from 
 * Every choice lives in the address (`/movers?side=pitching&season=2025&stat=era&direction=improving&min=50`), and the table exports to CSV (`batting_movers_2025_ops_improving_top25.csv`).
 
 Data: GOLD tables `PLAYER_BATTING_CHANGES` and `PLAYER_PITCHING_CHANGES` (`snowflake/transform/gold/050_player_season_changes.sql`), built from the season tables with each player's previous season beside the current one, and checked by `gold_changes_one_row_per_player_season` and `gold_changes_consecutive_seasons`.  The tables exist in a published release after the next pipeline run; until then the API answers 503 with the code `not_published` (Snowflake reports the tables as missing), and the page says "Movers will appear after the next data refresh" instead of showing an error.  Any other failure is reported as before.  API: `GET /api/movers/batting?season&stat&direction&minPa&limit` and `GET /api/movers/pitching?season&stat&direction&minIp&limit` (role `viewer`, cached like the leaderboards).  Code: `app/api/src/repository.ts` (`battingMovers`, `pitchingMovers`), `app/web/src/lib/movers.ts` and `app/web/src/pages/MoversPage.tsx`.
+
+## Saved research views
+
+Analysts can save a leaderboard or movers configuration under a name and reopen it in one step, instead of setting the season, side, statistic and minimum again each time.
+
+* **Save this view**, beside the page title, saves the settings on screen (for Leaders: season, side, statistic, minimum and columns; for Movers: side, season, metric, direction and minimum) under a name such as "2025 OPS, 300 PA".  Saving under a name already used on that page replaces it.
+* **Saved views** lists the page's views; choosing one opens it.  When the settings on screen match a saved view, its name is selected and **Delete** removes it.
+* A saved view keeps the season it was saved with.  Leaderboard and movers views are listed separately, up to 30 views in all.
+
+Like the watchlist, views are kept in this browser's local storage, per signed-in user (`bsp.views.v1:<user>`), and are not shared across devices or with colleagues.  Only names and settings are stored, never statistics or player data, and stored entries are validated on every read: unknown settings and malformed values are dropped, so a damaged entry cannot inject anything into the address.  When the browser refuses storage, views last for the visit and the page says so.  Code: `app/web/src/lib/savedViews.ts` and `app/web/src/components/SavedViewsBar.tsx`.  Tests: `app/web/src/__tests__/savedViews.test.tsx`.

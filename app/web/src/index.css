@@ -8,3 +8,9 @@
 }
 
 .num { font-variant-numeric: tabular-nums; }
+
+/* Printed pages (the player summary): plain margins, black on white. */
+@page { margin: 15mm; }
+@media print {
+  body { background: white; }
+}

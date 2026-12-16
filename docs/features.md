@@ -128,3 +128,13 @@ Analysts can save a leaderboard or movers configuration under a name and reopen 
 * A saved view keeps the season it was saved with.  Leaderboard and movers views are listed separately, up to 30 views in all.
 
 Like the watchlist, views are kept in this browser's local storage, per signed-in user (`bsp.views.v1:<user>`), and are not shared across devices or with colleagues.  Only names and settings are stored, never statistics or player data, and stored entries are validated on every read: unknown settings and malformed values are dropped, so a damaged entry cannot inject anything into the address.  When the browser refuses storage, views last for the visit and the page says so.  Code: `app/web/src/lib/savedViews.ts` and `app/web/src/components/SavedViewsBar.tsx`.  Tests: `app/web/src/__tests__/savedViews.test.tsx`.
+
+## Printable player summary
+
+**Print / save summary**, on each player's profile, produces a clean one- or two-page summary for meetings and offline review.  It uses the browser's print dialog, where **Save as PDF** gives a file.
+
+* **Contents.**  Player name; generation date and time; reporting season (the latest season with playing time); data release; data source.  Profile: position, age, bats and throws, height and weight, birth date and place, debut and last team, and identifiers across providers.  Batting and/or pitching lines for the current and previous season, the performance change between them (with the small-sample and missed-season notes), and the career summary.
+* **Scouting is excluded.**  The summary is built from the profile, career totals and season lines only; scouting information is never passed to it, so it cannot appear on paper even for a user with the scouting role.  The page says so.
+* **Print layout.**  Navigation, buttons, charts, the scouting card and CSV controls are hidden; the summary is black on white with 15 mm margins, and sections are not split across pages where avoidable.  The summary is also produced when the browser's own Print command is used on a player page.
+
+Frontend only: no new query.  Code: `app/web/src/components/PlayerBriefing.tsx`, `app/web/src/pages/PlayerPage.tsx` and the `print:` classes in `app/web/src/components/Layout.tsx`.  Tests: `app/web/src/__tests__/briefing.test.tsx`.

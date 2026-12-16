@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useParams } from 'react-router-dom';
 import { CareerChart, type SeriesPoint } from '../charts/CareerChart';
 import { ScoutingGrades } from '../charts/ScoutingGrades';
 import { DataTable } from '../components/DataTable';
 import { PerformanceChanges } from '../components/PerformanceChanges';
+import { PlayerBriefing } from '../components/PlayerBriefing';
 import { PlayerIds } from '../components/PlayerLinks';
 import { WatchStar } from '../components/WatchStar';
 import { Badge, Card, ErrorState, Loading, Stat } from '../components/ui';
@@ -11,6 +13,7 @@ import { ApiError, api, type BattingSeason, type PitchingSeason } from '../lib/a
 import { date, fixed, height, innings, int, rate } from '../lib/format';
 import { csvFilename } from '../lib/csv';
 import { AGE_TITLE, ageLine, BATTING_DERIVED, PITCHING_DERIVED, seasonAge } from '../lib/derived';
+import { useClub } from '../lib/club';
 import { useAsync } from '../lib/hooks';
 
 export function PlayerPage() {
@@ -30,6 +33,25 @@ export function PlayerPage() {
   const preferPitching = seasonsOf ? (seasonsOf.batting.length === 0 || (isPitcher && seasonsOf.pitching.length > 0)) : isPitcher;
   const shown = view ?? (preferPitching ? 'pitching' : 'batting');
 
+  // The printable summary is mounted only while printing, whether from the button or the
+  // browser's own Print command, and the screen page is hidden on paper.
+  const { config } = useClub();
+  const [printedAt, setPrintedAt] = useState<Date | null>(null);
+  useEffect(() => {
+    const before = () => flushSync(() => setPrintedAt(new Date()));
+    const after = () => setPrintedAt(null);
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
+    return () => {
+      window.removeEventListener('beforeprint', before);
+      window.removeEventListener('afterprint', after);
+    };
+  }, []);
+  const printSummary = () => {
+    flushSync(() => setPrintedAt(new Date()));
+    window.print();
+  };
+
   const battingPoints = useMemo<SeriesPoint[]>(
     () => (state.data?.seasons.batting ?? []).map((s) => ({ season: s.season, bar: s.homeRuns, line: s.ops, volume: s.plateAppearances })),
     [state.data],
@@ -46,7 +68,14 @@ export function PlayerPage() {
   const { batting, pitching } = state.data.seasons;
 
   return (
-    <div className="space-y-6">
+    <>
+    {printedAt && (
+      <div className="hidden print:block">
+        <PlayerBriefing profile={p} career={career} batting={batting} pitching={pitching}
+          release={config?.release ?? null} generatedAt={printedAt} />
+      </div>
+    )}
+    <div className="space-y-6 print:hidden">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold text-slate-900">
@@ -65,6 +94,11 @@ export function PlayerPage() {
             to={`/players/compare?a=${encodeURIComponent(p.playerId)}`}>
             Compare Player
           </Link>
+          <button type="button" onClick={printSummary}
+            title="Print a summary, or choose Save as PDF in the print dialog.  Scouting information is not included."
+            className="mb-1 rounded border border-field px-3 py-1 font-medium text-field hover:bg-slate-50">
+            Print / save summary
+          </button>
           {p.lastTeamId && p.lastSeason && (
             <Link className="text-field underline" to={`/teams/${p.lastTeamId}/${p.lastSeason}`}>
               {p.lastSeason} {p.lastTeamId} roster
@@ -192,6 +226,7 @@ export function PlayerPage() {
         )}
       </Card>
     </div>
+    </>
   );
 }
 

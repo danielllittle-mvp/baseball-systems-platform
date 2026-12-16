@@ -23,7 +23,7 @@ export function Layout() {
 
   return (
     <div className="min-h-screen">
-      <header className="bg-field text-white">
+      <header className="bg-field text-white print:hidden">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
           <div>
             <div className="text-sm font-semibold tracking-wide">Baseball Systems Platform</div>
@@ -64,7 +64,7 @@ export function Layout() {
           {config?.user.name && <span className="text-xs text-white/80" title={config.user.roles.join(', ')}>{config.user.name}</span>}
         </div>
       </header>
-      <main className="mx-auto max-w-7xl px-4 py-6">
+      <main className="mx-auto max-w-7xl px-4 py-6 print:max-w-none print:p-0">
         {accessError === 401 ? (
           <div role="alert" className="rounded border border-amber-300 bg-amber-50 p-4 text-sm">
             Sign-in is required.  <a className="font-semibold text-field underline" href={SIGN_IN_URL}>Sign in</a> with your
@@ -78,7 +78,7 @@ export function Layout() {
           <Outlet />
         )}
       </main>
-      <footer className="mx-auto max-w-7xl px-4 pb-8 text-xs text-slate-500">
+      <footer className="mx-auto max-w-7xl px-4 pb-8 text-xs text-slate-500 print:hidden">
         Data: Lahman Baseball Database and Chadwick Bureau register (public).  Scouting reports are synthetic demonstration
         data.  Not affiliated with any club.
       </footer>

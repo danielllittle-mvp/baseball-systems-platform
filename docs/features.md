@@ -96,3 +96,15 @@ Analysts can compare two players straight from a leaderboard, without searching 
 * The checkbox sits inside the player cell, so the sticky rank and player columns keep their places on a phone.
 
 Code: `app/web/src/pages/LeadersPage.tsx`.  Tests: `app/web/src/__tests__/LeadersPage.test.tsx`.
+
+## Performance movers
+
+A Movers page (`/movers`) lists the players whose performance changed most from one season to the next, to surface emerging and declining players.
+
+* **Metrics.**  Batting: OPS, OBP, SLG and AVG.  Pitching: ERA, WHIP and K/9.  Direction is Improving or Declining; for ERA and WHIP, where lower is better, an improvement is a fall, and the page says so.
+* **Minimum playing time in both seasons**, so small samples do not dominate: 100, 200, 300 (default), 400 or 502 plate appearances, or 20, 50 (default), 100 or 162 innings.
+* **Consecutive seasons only.**  A season is compared with the one before it; a player who missed the previous season has no change for the later one, and the earliest published season is not offered.
+* **Table.**  Rank, player (with watchlist star and profile link), team (last season's team in brackets if he moved), playing time and the metric in each season, and the signed change with a true minus.  The change is computed from the rounded season values, so it equals the difference of the values displayed.
+* Every choice lives in the address (`/movers?side=pitching&season=2025&stat=era&direction=improving&min=50`), and the table exports to CSV (`batting_movers_2025_ops_improving_top25.csv`).
+
+Data: GOLD tables `PLAYER_BATTING_CHANGES` and `PLAYER_PITCHING_CHANGES` (`snowflake/transform/gold/050_player_season_changes.sql`), built from the season tables with each player's previous season beside the current one, and checked by `gold_changes_one_row_per_player_season` and `gold_changes_consecutive_seasons`.  The tables exist in a published release after the next pipeline run; until then the API answers 503 with the code `not_published` (Snowflake reports the tables as missing), and the page says "Movers will appear after the next data refresh" instead of showing an error.  Any other failure is reported as before.  API: `GET /api/movers/batting?season&stat&direction&minPa&limit` and `GET /api/movers/pitching?season&stat&direction&minIp&limit` (role `viewer`, cached like the leaderboards).  Code: `app/api/src/repository.ts` (`battingMovers`, `pitchingMovers`), `app/web/src/lib/movers.ts` and `app/web/src/pages/MoversPage.tsx`.

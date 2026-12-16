@@ -7,6 +7,7 @@ import { ComparePage } from './pages/ComparePage';
 import { DataHealthPage } from './pages/DataHealthPage';
 import { FranchisePage } from './pages/FranchisePage';
 import { LeadersPage } from './pages/LeadersPage';
+import { MoversPage } from './pages/MoversPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { PlayerPage } from './pages/PlayerPage';
 import { PlayersPage } from './pages/PlayersPage';
@@ -39,6 +40,7 @@ export const routes: RouteObject[] = [
           { path: '/ask', element: <AskPage /> },
           { path: '/teams/:teamId/:season', element: <TeamPage /> },
           { path: '/leaders', element: <LeadersPage /> },
+          { path: '/movers', element: <MoversPage /> },
           { path: '/data-health', element: <DataHealthPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],

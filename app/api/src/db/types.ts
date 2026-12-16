@@ -18,6 +18,26 @@ export class DataUnavailableError extends Error {
   }
 }
 
+/**
+ * A GOLD table the query needs is not in the published release yet: a table added by a new
+ * feature exists only after the next pipeline run.  The API answers 503 with the code
+ * `not_published`, so the page can say so instead of showing a generic error.
+ */
+export class NotPublishedError extends Error {
+  readonly code = 'not_published';
+  constructor(cause: unknown) {
+    super('This data will appear after the next data refresh.', { cause });
+    this.name = 'NotPublishedError';
+  }
+}
+
+/** Snowflake's "object does not exist or not authorized" (error 002003, SQLSTATE 42S02). */
+export function isMissingObject(err: unknown): boolean {
+  const e = err as { code?: unknown; sqlState?: unknown; message?: unknown } | null;
+  return String(e?.code) === '2003' || String(e?.code) === '002003' || e?.sqlState === '42S02'
+    || /does not exist or not authorized/i.test(String(e?.message ?? ''));
+}
+
 /** Classifies a driver failure: before a connection was acquired, or a network error, means unavailable. */
 export function isUnavailable(err: unknown, connectionAcquired: boolean): boolean {
   if (!connectionAcquired) return true;

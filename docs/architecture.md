@@ -134,7 +134,7 @@ See [decision 0010](decisions/0010-authentication-roles-and-scouting-separation.
 |---|---|
 | Network | Every Compose port is published on `127.0.0.1` only.  In Azure, the API has internal ingress and the web app sits behind the platform's sign-in. |
 | Authentication | OpenID Connect access tokens, verified by the API (signature, issuer, audience, expiry).  `/api/health` is the only unauthenticated route and returns nothing but `{"status":"ok"}`. |
-| Roles | `viewer`: statistics, standings, rosters, leaders.  `scouting`: scouting reports and future-value grades.  `ops`: data health and `/api/ops/*`.  `assistant`: the AI assistant.  Enforced on REST routes, GraphQL fields, and assistant tools; the web app hides what the user cannot open. |
+| Roles | `viewer`: statistics, standings, rosters, leaders, movers.  `scouting`: scouting reports and future-value grades.  `ops`: data health and `/api/ops/*`.  `assistant`: the AI assistant.  Enforced on REST routes, GraphQL fields, and assistant tools; the web app hides what the user cannot open. |
 | Scouting in Snowflake | Scouting reports live in the `SCOUTING` schema, and `GOLD.SCOUTING_LATEST` is granted only to `BASEBALL_SCOUTING_READER`.  The API's general connection (`BASEBALL_APP_READER`) cannot read scouting; a second connection with the scouting role serves only users with the `scouting` role.  Analysts do not inherit the scouting role. |
 | Audit | Structured `audit` events on standard output: `auth_failed`, `access_denied`, `scouting_read`, `ops_read`, `assistant_question`.  The request log records the user on every request. |
 | Local development | `AUTH_MODE=none` (all roles) is refused unless the API listens on localhost or its port is published on localhost only. |

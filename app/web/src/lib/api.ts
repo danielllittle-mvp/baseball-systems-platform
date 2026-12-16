@@ -126,6 +126,21 @@ export interface LeaderRow {
 
 export interface Leaders { season: number; stat: string; label: string; rows: LeaderRow[] }
 
+/** One player's season-over-season change (performance movers). */
+export interface MoverRow {
+  playerId: string; playerName: string; teams: string; prevTeams: string; prevSeason: number;
+  /** Batting: plate appearances in each season. */
+  plateAppearances?: number; prevPlateAppearances?: number;
+  /** Pitching: innings in baseball notation in each season. */
+  inningsPitched?: number; prevInningsPitched?: number;
+  previous: number; current: number; change: number;
+}
+
+export interface Movers {
+  season: number; previousSeason: number; stat: string; label: string; direction: 'improving' | 'declining';
+  better: 'higher' | 'lower'; rows: MoverRow[];
+}
+
 export interface OpsSummary {
   /** Lineage: one row per GOLD table and source.  A table republished without being rebuilt
    *  keeps its source batch and dates; releaseId and publishedAt say when it was republished. */
@@ -144,7 +159,8 @@ export interface OpsSummary {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** A machine-readable reason, when the API gives one (e.g. `not_published`). */
+  constructor(public status: number, message: string, public code?: string) {
     super(message);
   }
 }
@@ -167,7 +183,7 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   noteRelease(res);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, body.error ?? res.statusText);
+    throw new ApiError(res.status, body.error ?? res.statusText, typeof body.code === 'string' ? body.code : undefined);
   }
   return res.json() as Promise<T>;
 }
@@ -293,6 +309,10 @@ export const api = {
   roster: (teamId: string, season: number, s?: AbortSignal) => get<Roster>(`/teams/${teamId}/${season}/roster`, s),
   battingLeaders: (season: number, stat: string, minPa: number, s?: AbortSignal) =>
     get<Leaders>(`/leaders/batting?season=${season}&stat=${stat}&minPa=${minPa}`, s),
+  battingMovers: (season: number, stat: string, direction: string, minPa: number, s?: AbortSignal) =>
+    get<Movers>(`/movers/batting?season=${season}&stat=${stat}&direction=${direction}&minPa=${minPa}`, s),
+  pitchingMovers: (season: number, stat: string, direction: string, minIp: number, s?: AbortSignal) =>
+    get<Movers>(`/movers/pitching?season=${season}&stat=${stat}&direction=${direction}&minIp=${minIp}`, s),
   pitchingLeaders: (season: number, stat: string, minIp: number, s?: AbortSignal) =>
     get<Leaders>(`/leaders/pitching?season=${season}&stat=${stat}&minIp=${minIp}`, s),
   opsSummary: (s?: AbortSignal) => get<OpsSummary>('/ops/summary', s),
